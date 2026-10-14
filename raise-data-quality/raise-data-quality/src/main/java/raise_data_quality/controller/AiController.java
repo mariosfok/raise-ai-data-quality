@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -40,7 +41,13 @@ public class AiController {
                 dataset.getBytes(),
                 java.nio.charset.StandardCharsets.UTF_8
         );
+        String firstLine = datasetContent.lines()
+                .findFirst()
+                .orElse("");
 
+        List<String> csvColumns = java.util.Arrays.stream(firstLine.split(","))
+                .map(String::trim)
+                .toList();
         String madmpContent = new String(
                 madmp.getBytes(),
                 java.nio.charset.StandardCharsets.UTF_8
@@ -66,6 +73,7 @@ public class AiController {
         response.put("madmpFilename", madmp.getOriginalFilename());
         response.put("datasetSize", dataset.getSize());
         response.put("madmpSize", madmp.getSize());
+        response.put("csvColumns", csvColumns);
 
         return response;
     }
