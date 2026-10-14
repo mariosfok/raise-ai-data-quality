@@ -1,13 +1,16 @@
+
 package raise_data_quality.controller;
 
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,32 +27,46 @@ public class AiController {
 
     @PostMapping("/analyze")
     public Map<String, Object> analyze(
-            @RequestBody Map<String, String> request) {
+            @RequestParam("dataset") MultipartFile dataset,
+            @RequestParam("madmp") MultipartFile madmp) throws IOException {
 
-        String csvContent = request.get("csvContent");
-        String result = aiService.analyzeCsv(csvContent);
+        if (dataset.isEmpty() || madmp.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Both dataset and maDMP files are required"
+            );
+        }
+
+        String datasetContent = new String(
+                dataset.getBytes(),
+                java.nio.charset.StandardCharsets.UTF_8
+        );
+
+        String madmpContent = new String(
+                madmp.getBytes(),
+                java.nio.charset.StandardCharsets.UTF_8
+        );
+
+        JsonNode madmpJson = objectMapper.readTree(madmpContent);
+
+        JsonNode payloadSchema = madmpJson
+                .path("dmp")
+                .path("dataset")
+                .path(0)
+                .path("distribution")
+                .path(0)
+                .path("component_configuration")
+                .path("payload_schema");
+
 
         Map<String, Object> response = new LinkedHashMap<>();
 
-        if (result == null || result.isBlank()) {
-            response.put("analysis", "");
-            response.put("parsed", false);
-            return response;
-        }
+        response.put("message", "Both files were received successfully");
+        response.put("payloadSchema", payloadSchema);
+        response.put("datasetFilename", dataset.getOriginalFilename());
+        response.put("madmpFilename", madmp.getOriginalFilename());
+        response.put("datasetSize", dataset.getSize());
+        response.put("madmpSize", madmp.getSize());
 
-        try {
-            JsonNode parsed = objectMapper.readTree(result);
-            if (parsed.isObject()) {
-                response.putAll(objectMapper.convertValue(parsed, Map.class));
-                response.put("parsed", true);
-                return response;
-            }
-        } catch (Exception ignored) {
-            // The AI may return plain text; keep it usable for React.
-        }
-
-        response.put("analysis", result);
-        response.put("parsed", false);
         return response;
     }
 }
