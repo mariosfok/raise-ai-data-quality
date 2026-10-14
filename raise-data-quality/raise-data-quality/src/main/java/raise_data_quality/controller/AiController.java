@@ -75,6 +75,21 @@ public class AiController {
         response.put("madmpSize", madmp.getSize());
         response.put("csvColumns", csvColumns);
 
+        response.put("csvColumns", csvColumns);
+
+
+        String matchesJson = aiService.matchColumns(
+                objectMapper.writeValueAsString(csvColumns),
+                payloadSchema.toString()
+        );
+
+        JsonNode columnMatches = objectMapper.readTree(matchesJson);
+
+        response.put("columnMatches", columnMatches);
+
+
         return response;
+
+
     }
 }

@@ -141,4 +141,56 @@ public class AiService {
 
         return content;
     }
+
+    public String matchColumns(String csvColumns, String payloadSchema) {
+        String prompt = """
+            Match the CSV column names to the fields in the maDMP payload schema.
+
+            CSV columns:
+            %s
+
+            maDMP payload schema:
+            %s
+
+            Rules:
+            - Match fields based on their meaning, not only exact spelling.
+            - For example, SepalLengthCm may match sepal_length.
+            - Species may match variety if their meanings are compatible.
+            - Do not invent fields that are not in the schema.
+            - If a column has no suitable match, mark it as unmatched.
+            - Return the result as JSON.
+            """.formatted(csvColumns, payloadSchema);
+
+        Map<String, Object> request = Map.of(
+                "model", "qwen/qwen3-vl-8b",
+                "messages", List.of(
+                        Map.of(
+                                "role", "user",
+                                "content", prompt
+                        )
+                ),
+                "temperature", 0.1,
+                "max_tokens", 1000,
+                "stream", false
+        );
+
+        JsonNode response = restClient.post()
+                .uri("/v1/chat/completions")
+                .body(request)
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "The AI returned an empty response"
+            );
+        }
+
+        return response.path("choices")
+                .path(0)
+                .path("message")
+                .path("content")
+                .asText();
+    }
+
 }
