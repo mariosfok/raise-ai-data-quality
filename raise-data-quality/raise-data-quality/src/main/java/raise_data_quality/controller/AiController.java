@@ -48,6 +48,23 @@ public class AiController {
         List<String> csvColumns = java.util.Arrays.stream(firstLine.split(","))
                 .map(String::trim)
                 .toList();
+
+        List<String> csvRows = datasetContent.lines()
+                .skip(1)
+                .toList();
+        int totalRows = csvRows.size();
+
+
+        long emptyCells = csvRows.stream()
+                .flatMap(row -> java.util.Arrays.stream(row.split(",", -1)))
+                .filter(value -> value.trim().isEmpty())
+                .count();
+
+        int totalCells = totalRows * csvColumns.size();
+
+        double completeness = totalCells == 0
+                ? 100.0
+                : (double) (totalCells - emptyCells) / totalCells * 100;
         String madmpContent = new String(
                 madmp.getBytes(),
                 java.nio.charset.StandardCharsets.UTF_8
@@ -66,6 +83,10 @@ public class AiController {
 
 
         Map<String, Object> response = new LinkedHashMap<>();
+        response.put("totalRows", totalRows);
+        response.put("emptyCells", emptyCells);
+
+        response.put("completeness", Math.round(completeness * 100.0) / 100.0);
 
         response.put("message", "Both files were received successfully");
         response.put("payloadSchema", payloadSchema);
