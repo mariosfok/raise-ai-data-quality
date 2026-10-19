@@ -11,9 +11,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -26,52 +25,28 @@ public class AiController {
         this.aiService = aiService;
     }
 
+
     @PostMapping("/analyze")
     public Map<String, Object> analyze(
             @RequestParam("dataset") MultipartFile dataset,
             @RequestParam("madmp") MultipartFile madmp) throws IOException {
 
+        // Validate uploaded files
         if (dataset.isEmpty() || madmp.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Both dataset and maDMP files are required"
-            );
+            throw new IllegalArgumentException("Both dataset and maDMP files are required.");
         }
 
-        String datasetContent = new String(
-                dataset.getBytes(),
-                java.nio.charset.StandardCharsets.UTF_8
-        );
-        String firstLine = datasetContent.lines()
-                .findFirst()
-                .orElse("");
+        //Read file contents into memory
+        String datasetContent = new String(dataset.getBytes(), StandardCharsets.UTF_8);
+        String madmpContent = new String(madmp.getBytes(), StandardCharsets.UTF_8);
 
-        List<String> csvColumns = java.util.Arrays.stream(firstLine.split(","))
+        // Extract CSV column headers
+        String firstLine = datasetContent.lines().findFirst().orElse("");
+        List<String> csvColumns = Arrays.stream(firstLine.split(","))
                 .map(String::trim)
                 .toList();
-
-        List<String> csvRows = datasetContent.lines()
-                .skip(1)
-                .toList();
-        int totalRows = csvRows.size();
-
-
-        long emptyCells = csvRows.stream()
-                .flatMap(row -> java.util.Arrays.stream(row.split(",", -1)))
-                .filter(value -> value.trim().isEmpty())
-                .count();
-
-        int totalCells = totalRows * csvColumns.size();
-
-        double completeness = totalCells == 0
-                ? 100.0
-                : (double) (totalCells - emptyCells) / totalCells * 100;
-        String madmpContent = new String(
-                madmp.getBytes(),
-                java.nio.charset.StandardCharsets.UTF_8
-        );
-
+        //Extract payload_schema from the maDMP JSON
         JsonNode madmpJson = objectMapper.readTree(madmpContent);
-
         JsonNode payloadSchema = madmpJson
                 .path("dmp")
                 .path("dataset")
@@ -81,36 +56,23 @@ public class AiController {
                 .path("component_configuration")
                 .path("payload_schema");
 
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("totalRows", totalRows);
-        response.put("emptyCells", emptyCells);
-
-        response.put("completeness", Math.round(completeness * 100.0) / 100.0);
-
-        response.put("message", "Both files were received successfully");
-        response.put("payloadSchema", payloadSchema);
-        response.put("datasetFilename", dataset.getOriginalFilename());
-        response.put("madmpFilename", madmp.getOriginalFilename());
-        response.put("datasetSize", dataset.getSize());
-        response.put("madmpSize", madmp.getSize());
-        response.put("csvColumns", csvColumns);
-
-        response.put("csvColumns", csvColumns);
-
-
+        //Perform AI Column Matching
         String matchesJson = aiService.matchColumns(
                 objectMapper.writeValueAsString(csvColumns),
                 payloadSchema.toString()
         );
-
         JsonNode columnMatches = objectMapper.readTree(matchesJson);
 
-        response.put("columnMatches", columnMatches);
+        // Perform AI Data Quality Analysis
+        String analysisJson = aiService.analyzeCsv(datasetContent, madmpContent);
+        JsonNode analysis = objectMapper.readTree(analysisJson);
 
+        //Build the final clean response
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("datasetFilename", dataset.getOriginalFilename());
+        response.put("columnMatches", columnMatches);
+        response.put("analysis", analysis);
 
         return response;
-
-
     }
 }
