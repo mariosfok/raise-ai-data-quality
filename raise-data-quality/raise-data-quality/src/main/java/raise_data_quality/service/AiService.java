@@ -39,7 +39,7 @@ public class AiService {
                         "issue", Map.of("type", "string"),
                         "row", Map.of("type", "integer"),
                         "column", Map.of("type", "string"),
-                        "value", Map.of("type", "string"),
+                        "value",Map.of("type", List.of("string", "null")),
                         "explanation", Map.of("type", "string"),
                         "severity", Map.of(
                                 "type", "string",

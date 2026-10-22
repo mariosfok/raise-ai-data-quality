@@ -9,6 +9,7 @@ import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +39,8 @@ public class AiController {
 
         //Read file contents into memory
         String datasetContent = new String(dataset.getBytes(), StandardCharsets.UTF_8);
+
+        List<String> csvLines = datasetContent.lines().skip(1).toList();
         String madmpContent = new String(madmp.getBytes(), StandardCharsets.UTF_8);
 
         // Extract CSV column headers
@@ -45,6 +48,7 @@ public class AiController {
         List<String> csvColumns = Arrays.stream(firstLine.split(","))
                 .map(String::trim)
                 .toList();
+
         //Extract payload_schema from the maDMP JSON
         JsonNode madmpJson = objectMapper.readTree(madmpContent);
         JsonNode payloadSchema = madmpJson
@@ -67,6 +71,32 @@ public class AiController {
         String analysisJson = aiService.analyzeCsv(datasetContent, madmpContent);
         JsonNode analysis = objectMapper.readTree(analysisJson);
 
+        // Read the findings returned by the AI.
+        JsonNode findings = analysis.path("findings");
+
+
+        // Correct the location of findings when the value is unique.
+        for (JsonNode finding : findings) {
+
+            // Skip findings that do not contain a usable value.
+            JsonNode valueNode = finding.path("value");
+
+            if (valueNode.isNull() || valueNode.asText().isBlank()) {
+                continue;
+            }
+
+            // Search for the value in the original CSV.
+            CsvLocation location = searchCsv(finding, csvColumns, csvLines);
+
+            // Update the finding only when its location is unambiguous.
+            if (location != null && finding instanceof ObjectNode findingObject) {
+                findingObject.put("row", location.row());
+                findingObject.put("column", location.column());
+            }
+        }
+
+
+
         //Build the final clean response
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("datasetFilename", dataset.getOriginalFilename());
@@ -75,4 +105,54 @@ public class AiController {
 
         return response;
     }
+
+    private CsvLocation searchCsv(
+            JsonNode finding,
+            List<String> csvColumns,
+            List<String> csvLines
+    ) {
+        // Read the value reported by the AI.
+        String reportedValue = finding.path("value").asText("");
+
+        // Store the matching location and count its occurrences.
+        CsvLocation foundLocation = null;
+        int occurrences = 0;
+
+        // Search every data row.
+        for (int rowIndex = 0; rowIndex < csvLines.size(); rowIndex++) {
+
+            // Split the current row into its cell values.
+            String[] values = csvLines.get(rowIndex).split(",", -1);
+
+
+            // Check every column in the current row.
+            for (int columnIndex = 0; columnIndex < values.length; columnIndex++) {
+
+                // Read the current cell value.
+                String actualValue = values[columnIndex].trim();
+
+                // Check whether the current cell matches the reported value.
+                if (actualValue.equals(reportedValue)) {
+                    foundLocation = new CsvLocation(rowIndex + 1, csvColumns.get(columnIndex));
+                    occurrences++;
+                }
+            }
+        }// <--- ΤΟ FOR LOOP ΤΩΝ ΓΡΑΜΜΩΝ ΠΡΕΠΕΙ ΝΑ ΚΛΕΙΝΕΙ ΕΔΩ!
+
+            // Return a location only when the value appears exactly once.
+            if (occurrences == 1) {
+                return foundLocation;
+            }
+
+
+            return null;
+    }
+
+
+    // Stores the location of a value found in the CSV.
+    private record CsvLocation(int row, String column) {
+    }
+
+
+
 }
