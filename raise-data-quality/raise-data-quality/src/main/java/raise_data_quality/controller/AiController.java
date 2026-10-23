@@ -60,16 +60,16 @@ public class AiController {
                 .path("component_configuration")
                 .path("payload_schema");
 
-        //Perform AI Column Matching
         String matchesJson = aiService.matchColumns(
                 objectMapper.writeValueAsString(csvColumns),
                 payloadSchema.toString()
         );
-        JsonNode columnMatches = objectMapper.readTree(matchesJson);
 
-        // Perform AI Data Quality Analysis
+        JsonNode columnMatches = objectMapper.readTree(extractJson(matchesJson));
+
         String analysisJson = aiService.analyzeCsv(datasetContent, madmpContent);
-        JsonNode analysis = objectMapper.readTree(analysisJson);
+
+        JsonNode analysis = objectMapper.readTree(extractJson(analysisJson));
 
         // Read the findings returned by the AI.
         JsonNode findings = analysis.path("findings");
@@ -104,6 +104,17 @@ public class AiController {
         response.put("analysis", analysis);
 
         return response;
+    }
+
+    private String extractJson(String raw) {
+        int start = raw.indexOf('{');
+        int end = raw.lastIndexOf('}');
+        if (start == -1 || end == -1 || end < start) {
+            throw new IllegalStateException(
+                    "AI response was truncated or contained no JSON (likely ran out of max_tokens during reasoning)."
+            );
+        }
+        return raw.substring(start, end + 1);
     }
 
     private CsvLocation searchCsv(
