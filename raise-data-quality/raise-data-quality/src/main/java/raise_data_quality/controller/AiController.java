@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
-import raise_data_quality.service.DataQualityChecker;
+import raise_data_quality.validation.DataQualityChecker;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -75,24 +75,6 @@ public class AiController {
         );
 
         JsonNode columnMatches = objectMapper.readTree(extractJson(matchesJson));
-
-        // numeric columns, derived from the maDMP schema via the AI column matches
-        Set<String> numericCols = new HashSet<>();
-        for (JsonNode m : columnMatches.path("matches")) {
-            if (!m.path("matched").asBoolean(false)) continue;
-
-            String schemaField = m.path("schemaField").asText("");
-            String type = payloadSchema.path("properties").path(schemaField).path("type").asText("");
-
-            if (type.equals("number") || type.equals("integer")) {
-                numericCols.add(m.path("csvColumn").asText());
-            }
-        }
-
-        // columns that must be unique (here: any column named "id")
-        Set<String> uniqueCols = csvColumns.stream()
-                .filter(c -> c.equalsIgnoreCase("id"))
-                .collect(Collectors.toSet());
 
        // deterministic checks
         List<DataQualityChecker.Finding> findings =

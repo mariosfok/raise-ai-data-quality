@@ -1,4 +1,4 @@
-package raise_data_quality.service;
+package raise_data_quality.validation;
 
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -55,6 +55,7 @@ public class DataQualityChecker {
                 checkValue(findings, rule, field, rowNo, col, value);
             }
         }
+        checkUniqueness(findings, header, rows);
         return findings;
     }
 
@@ -114,5 +115,55 @@ public class DataQualityChecker {
     private Double parse(String s) {
         try { return Double.parseDouble(s); }
         catch (NumberFormatException e) { return null; }
+    }
+
+    private void checkUniqueness(
+            List<Finding> findings,
+            List<String> header,
+            List<String> rows) {
+
+        // Temporary rule: the Id column must contain unique values.
+        int idIndex = -1;
+
+        for (int i = 0; i < header.size(); i++) {
+            if (header.get(i).equalsIgnoreCase("Id")) {
+                idIndex = i;
+                break;
+            }
+        }
+
+        // If there is no Id column, there is nothing to check.
+        if (idIndex == -1) {
+            return;
+        }
+
+        Set<String> seenIds = new HashSet<>();
+
+        for (int r = 0; r < rows.size(); r++) {
+            String[] cells = rows.get(r).split(",", -1);
+
+            if (idIndex >= cells.length) {
+                continue;
+            }
+
+            String id = cells[idIndex].trim();
+
+            // Ignore empty IDs; completeness handles missing values separately.
+            if (id.isEmpty()) {
+                continue;
+            }
+
+            if (!seenIds.add(id)) {
+                findings.add(new Finding(
+                        "uniqueness",
+                        "Duplicate ID",
+                        r + 1,
+                        header.get(idIndex),
+                        id,
+                        "ID '" + id + "' has already appeared in an earlier row.",
+                        "high"
+                ));
+            }
+        }
     }
 }
