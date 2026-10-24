@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
+import raise_data_quality.service.DataQualityChecker;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -14,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -21,9 +23,12 @@ public class AiController {
 
     private final AiService aiService;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final DataQualityChecker checker;
 
-    public AiController(AiService aiService) {
+
+    public AiController(AiService aiService, DataQualityChecker checker) {
         this.aiService = aiService;
+        this.checker = checker;
     }
 
 
@@ -40,7 +45,11 @@ public class AiController {
         //Read file contents into memory
         String datasetContent = new String(dataset.getBytes(), StandardCharsets.UTF_8);
 
-        List<String> csvLines = datasetContent.lines().skip(1).toList();
+        List<String> csvLines = datasetContent.lines()
+                .skip(1)
+                .filter(l -> !l.isBlank())
+                .toList();
+
         String madmpContent = new String(madmp.getBytes(), StandardCharsets.UTF_8);
 
         // Extract CSV column headers
@@ -67,33 +76,33 @@ public class AiController {
 
         JsonNode columnMatches = objectMapper.readTree(extractJson(matchesJson));
 
-        String analysisJson = aiService.analyzeCsv(datasetContent, madmpContent);
+        // numeric columns, derived from the maDMP schema via the AI column matches
+        Set<String> numericCols = new HashSet<>();
+        for (JsonNode m : columnMatches.path("matches")) {
+            if (!m.path("matched").asBoolean(false)) continue;
 
-        JsonNode analysis = objectMapper.readTree(extractJson(analysisJson));
+            String schemaField = m.path("schemaField").asText("");
+            String type = payloadSchema.path("properties").path(schemaField).path("type").asText("");
 
-        // Read the findings returned by the AI.
-        JsonNode findings = analysis.path("findings");
-
-
-        // Correct the location of findings when the value is unique.
-        for (JsonNode finding : findings) {
-
-            // Skip findings that do not contain a usable value.
-            JsonNode valueNode = finding.path("value");
-
-            if (valueNode.isNull() || valueNode.asText().isBlank()) {
-                continue;
-            }
-
-            // Search for the value in the original CSV.
-            CsvLocation location = searchCsv(finding, csvColumns, csvLines);
-
-            // Update the finding only when its location is unambiguous.
-            if (location != null && finding instanceof ObjectNode findingObject) {
-                findingObject.put("row", location.row());
-                findingObject.put("column", location.column());
+            if (type.equals("number") || type.equals("integer")) {
+                numericCols.add(m.path("csvColumn").asText());
             }
         }
+
+        // columns that must be unique (here: any column named "id")
+        Set<String> uniqueCols = csvColumns.stream()
+                .filter(c -> c.equalsIgnoreCase("id"))
+                .collect(Collectors.toSet());
+
+       // deterministic checks
+        List<DataQualityChecker.Finding> findings =
+                checker.check(csvColumns, csvLines, payloadSchema, columnMatches);
+
+        ObjectNode analysis = objectMapper.createObjectNode();
+        analysis.put("summary", findings.isEmpty()
+                ? "No data quality issues found."
+                : findings.size() + " data quality issue(s) found.");
+        analysis.set("findings", objectMapper.valueToTree(findings));
 
 
 
@@ -116,54 +125,4 @@ public class AiController {
         }
         return raw.substring(start, end + 1);
     }
-
-    private CsvLocation searchCsv(
-            JsonNode finding,
-            List<String> csvColumns,
-            List<String> csvLines
-    ) {
-        // Read the value reported by the AI.
-        String reportedValue = finding.path("value").asText("");
-
-        // Store the matching location and count its occurrences.
-        CsvLocation foundLocation = null;
-        int occurrences = 0;
-
-        // Search every data row.
-        for (int rowIndex = 0; rowIndex < csvLines.size(); rowIndex++) {
-
-            // Split the current row into its cell values.
-            String[] values = csvLines.get(rowIndex).split(",", -1);
-
-
-            // Check every column in the current row.
-            for (int columnIndex = 0; columnIndex < values.length; columnIndex++) {
-
-                // Read the current cell value.
-                String actualValue = values[columnIndex].trim();
-
-                // Check whether the current cell matches the reported value.
-                if (actualValue.equals(reportedValue)) {
-                    foundLocation = new CsvLocation(rowIndex + 1, csvColumns.get(columnIndex));
-                    occurrences++;
-                }
-            }
-        }// <--- ΤΟ FOR LOOP ΤΩΝ ΓΡΑΜΜΩΝ ΠΡΕΠΕΙ ΝΑ ΚΛΕΙΝΕΙ ΕΔΩ!
-
-            // Return a location only when the value appears exactly once.
-            if (occurrences == 1) {
-                return foundLocation;
-            }
-
-
-            return null;
-    }
-
-
-    // Stores the location of a value found in the CSV.
-    private record CsvLocation(int row, String column) {
-    }
-
-
-
 }
