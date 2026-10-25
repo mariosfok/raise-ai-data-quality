@@ -26,22 +26,22 @@ public class AiService {
      */
     public String matchColumns(String csvColumns, String payloadSchema) {
         String prompt = """
-            Match the CSV column names to the fields in the maDMP payload schema.
+    Match the CSV columns to the fields in the maDMP payload schema.
 
-            CSV columns:
-            %s
+    CSV columns, each with sample values:
+    %s
 
-            maDMP payload schema:
-            %s
+    maDMP payload schema:
+    %s
 
-            Rules:
-            - Match fields based on their meaning, not only exact spelling.
-            - For example, SepalLengthCm may match sepal_length.
-            - Species may match variety if their meanings are compatible.
-            - Do not invent fields that are not in the schema.
-            - If a column has no suitable match, mark it as unmatched.
-            - Return the result as JSON.
-            """.formatted(csvColumns, payloadSchema);
+    Rules:
+    - Use both the column name and the sample values.
+    - Match fields based on their meaning, not only exact spelling.
+    - Do not invent fields that are not in the schema.
+    - If a column has no suitable match, set matched to false and schemaField to null.
+    - confidence is a number from 0 to 1 (0.9+ = clear match, below 0.5 = unsure).
+    - Return the result as JSON.
+    """.formatted(csvColumns, payloadSchema);
 
         //Build the request payload
         //Define the schema for a single column match
@@ -49,12 +49,11 @@ public class AiService {
                 "type", "object",
                 "properties", Map.of(
                         "csvColumn", Map.of("type", "string"),
-                        "schemaField", Map.of(
-                                "type", List.of("string", "null")
-                        ),
-                        "matched", Map.of("type", "boolean")
+                        "schemaField", Map.of("type", List.of("string", "null")),
+                        "matched", Map.of("type", "boolean"),
+                        "confidence", Map.of("type", "number")
                 ),
-                "required", List.of("csvColumn", "schemaField", "matched"),
+                "required", List.of("csvColumn", "schemaField", "matched", "confidence"),
                 "additionalProperties", false
         );
 
@@ -94,7 +93,7 @@ public class AiService {
 
                 "chat_template_kwargs", Map.of("enable_thinking", false),
                 "temperature", 0.1,
-                "max_tokens", 1000,
+                "max_tokens", 2000,
                 "stream", false
         );
 

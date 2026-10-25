@@ -145,6 +145,23 @@ public class DataQualityChecker {
                     }
                 }
             }
+            // Dataset-level: required schema fields that no CSV column was matched to
+            Set<String> mappedFields = new HashSet<>(mapping.values());
+
+            for (String field : required) {
+                if (!mappedFields.contains(field)) {
+                    findings.add(new Finding(
+                            "completeness",
+                            "Required field has no column",
+                            0,          // 0 = dataset-level finding, not tied to a row
+                            null,
+                            null,
+                            "Required field '" + field + "' of the schema was not matched to any "
+                                    + "CSV column, so it could not be validated.",
+                            "high"
+                    ));
+                }
+            }
             checkTypeConsistency(findings, header, records, mapping, payloadSchema);
 
 

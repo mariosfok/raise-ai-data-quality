@@ -8,6 +8,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import java.io.StringReader;
+
 import java.io.StringReader;
 import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
@@ -79,11 +84,14 @@ public class AiController {
                 .path("payload_schema");
 
         String matchesJson = aiService.matchColumns(
-                objectMapper.writeValueAsString(csvColumns),
+                objectMapper.writeValueAsString(columnSamples(datasetContent)),
                 payloadSchema.toString()
         );
-
-        JsonNode columnMatches = objectMapper.readTree(extractJson(matchesJson));
+        JsonNode columnMatches = cleanMatches(
+                objectMapper.readTree(extractJson(matchesJson)),
+                csvColumns,
+                payloadSchema
+        );
 
        // deterministic checks
         List<DataQualityChecker.Finding> findings =
@@ -115,5 +123,45 @@ public class AiController {
             );
         }
         return raw.substring(start, end + 1);
+    }
+
+    private List<Map<String, Object>> columnSamples(String csv) throws IOException {
+        try (CSVParser parser = CSVFormat.RFC4180.parse(new StringReader(csv))) {
+            List<CSVRecord> recs = parser.getRecords();
+            if (recs.isEmpty()) return List.of();
+
+            List<String> header = recs.get(0).toList();
+            List<Map<String, Object>> out = new ArrayList<>();
+
+            for (int c = 0; c < header.size(); c++) {
+                List<String> samples = new ArrayList<>();
+                for (int r = 1; r < recs.size() && samples.size() < 5; r++) {
+                    CSVRecord rec = recs.get(r);
+                    if (c < rec.size() && !rec.get(c).isBlank()) {
+                        samples.add(rec.get(c).trim());
+                    }
+                }
+                out.add(Map.of("column", header.get(c).trim(), "samples", samples));
+            }
+            return out;
+        }
+    }
+
+    // Πετάει αντιστοιχίσεις που δεν στέκουν
+    private JsonNode cleanMatches(JsonNode matches, List<String> csvColumns, JsonNode payloadSchema) {
+        for (JsonNode m : matches.path("matches")) {
+            String col = m.path("csvColumn").asText();
+            String field = m.path("schemaField").asText("");
+
+            boolean ok = csvColumns.contains(col)
+                    && payloadSchema.path("properties").has(field)
+                    && m.path("confidence").asDouble(0) >= 0.5;
+
+            if (!ok && m instanceof ObjectNode node) {
+                node.put("matched", false);
+                node.putNull("schemaField");
+            }
+        }
+        return matches;
     }
 }
