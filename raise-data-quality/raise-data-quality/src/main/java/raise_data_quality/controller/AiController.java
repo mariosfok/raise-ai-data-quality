@@ -5,6 +5,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+
+import java.io.StringReader;
 import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
 import raise_data_quality.validation.DataQualityChecker;
@@ -45,18 +49,23 @@ public class AiController {
         //Read file contents into memory
         String datasetContent = new String(dataset.getBytes(), StandardCharsets.UTF_8);
 
-        List<String> csvLines = datasetContent.lines()
-                .skip(1)
-                .filter(l -> !l.isBlank())
-                .toList();
+
 
         String madmpContent = new String(madmp.getBytes(), StandardCharsets.UTF_8);
 
-        // Extract CSV column headers
-        String firstLine = datasetContent.lines().findFirst().orElse("");
-        List<String> csvColumns = Arrays.stream(firstLine.split(","))
-                .map(String::trim)
-                .toList();
+        // Extract CSV column headers using Apache Commons CSV
+        List<String> csvColumns;
+
+        try (CSVParser parser = CSVFormat.RFC4180.builder()
+                .setHeader()
+                .setSkipHeaderRecord(true)
+                .get()
+                .parse(new StringReader(datasetContent))) {
+
+            csvColumns = parser.getHeaderNames().stream()
+                    .map(String::trim)
+                    .toList();
+        }
 
         //Extract payload_schema from the maDMP JSON
         JsonNode madmpJson = objectMapper.readTree(madmpContent);
@@ -78,7 +87,7 @@ public class AiController {
 
        // deterministic checks
         List<DataQualityChecker.Finding> findings =
-                checker.check(csvColumns, csvLines, payloadSchema, columnMatches);
+                checker.check(datasetContent, payloadSchema, columnMatches);
 
         ObjectNode analysis = objectMapper.createObjectNode();
         analysis.put("summary", findings.isEmpty()
