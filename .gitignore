@@ -22,3 +22,23 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+
+# Node.js dependencies
+**/node_modules/
+
+# Build output
+**/target/
+**/dist/
+**/build/
+
+# IntelliJ IDEA
+**/.idea/
+*.iml
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Local backup of the backend repository
+/raise-data-quality-backend/
