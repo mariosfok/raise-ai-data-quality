@@ -1,5 +1,6 @@
 package raise_data_quality.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -14,12 +15,6 @@ public class AiService {
     private final RestClient restClient = RestClient.builder()
             .baseUrl("http://localhost:1234")
             .build();
-
-
-
-
-
-
 
     /**
      * Matches the columns found in the CSV to the expected fields in the maDMP payload schema.
@@ -91,8 +86,8 @@ public class AiService {
                         "json_schema", jsonSchema
                 ),
 
-                "chat_template_kwargs", Map.of("enable_thinking", false),
-                "temperature", 0.1,
+
+                "temperature", 0.0,
                 "max_tokens", 2000,
                 "stream", false
         );
@@ -104,17 +99,21 @@ public class AiService {
                 .retrieve()
                 .body(JsonNode.class);
 
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "The AI returned an empty response"
+            );
+        }
+
         String finishReason = response.path("choices").path(0).path("finish_reason").asText("");
         if ("length".equals(finishReason)) {
             throw new IllegalStateException(
                     "AI response was truncated (hit max_tokens). Increase max_tokens and retry."
             );
         }
-        if (response == null) {
-            throw new IllegalStateException(
-                    "The AI returned an empty response"
-            );
-        }
+
+
 
         //Extract the generated JSON string from the response payload
         return response.path("choices")
