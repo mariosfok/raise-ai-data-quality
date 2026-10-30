@@ -1,126 +1,144 @@
 package raise_data_quality.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class AiService {
 
-    // Initialize the HTTP client for the local LM Studio server
-    private final RestClient restClient = RestClient.builder()
-            .baseUrl("http://localhost:1234")
-            .build();
+    private static final Map<String, Object> STRING = Map.of("type", "string");
+    private static final Map<String, Object> NUMBER = Map.of("type", "number");
+    private static final Map<String, Object> INTEGER = Map.of("type", "integer");
 
-    /**
-     * Matches the columns found in the CSV to the expected fields in the maDMP payload schema.
-     */
-    public String matchColumns(String csvColumns, String payloadSchema) {
+    private final RestClient restClient;
+    private final String model;
+
+    public AiService(@Value("${ai.base-url}") String baseUrl,
+                     @Value("${ai.model}") String model) {
+        this.model = model;
+
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(Duration.ofSeconds(180));
+
+        this.restClient = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .build();
+    }
+
+    // For each CSV column: the matching maDMP field and the role of the column.
+    public String describeColumns(String summaryJson, String schemaJson) {
         String prompt = """
-    Match the CSV columns to the fields in the maDMP payload schema.
+                You get the columns of a CSV dataset and the payload schema of its data management plan.
 
-    CSV columns, each with sample values:
-    %s
+                Columns (number of empty cells, distinct values, how many values are numbers,
+                and the most frequent values with their counts):
+                %s
 
-    maDMP payload schema:
-    %s
+                Payload schema:
+                %s
 
-    Rules:
-    - Use both the column name and the sample values.
-    - Match fields based on their meaning, not only exact spelling.
-    - Do not invent fields that are not in the schema.
-    - If a column has no suitable match, set matched to false and schemaField to null.
-    - confidence is a number from 0 to 1 (0.9+ = clear match, below 0.5 = unsure).
-    - Return the result as JSON.
-    """.formatted(csvColumns, payloadSchema);
+                For every column decide:
+                1. schemaField: the field of the payload schema that this column holds,
+                   or null if there is none. Look at the name and at the values.
+                2. role, one of:
+                   - identifier: a key that is different for every record, like an id
+                   - measurement: a measured number or a count
+                   - category: a label with a few values that repeat
+                   - date: a date or timestamp
+                   - text: anything else, like free text
+                3. confidence from 0 to 1 for the schemaField (0.9 or more means clearly the same thing).
 
-        //Build the request payload
-        //Define the schema for a single column match
-        Map<String, Object> matchSchema = Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "csvColumn", Map.of("type", "string"),
-                        "schemaField", Map.of("type", List.of("string", "null")),
-                        "matched", Map.of("type", "boolean"),
-                        "confidence", Map.of("type", "number")
-                ),
-                "required", List.of("csvColumn", "schemaField", "matched", "confidence"),
-                "additionalProperties", false
-        );
+                Use the exact column names. Never invent fields that are not in the schema.
+                """.formatted(summaryJson, schemaJson);
 
-         //Define the schema for the entire matching response
-        Map<String, Object> matchesResponseSchema = Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "matches", Map.of(
-                                "type", "array",
-                                "items", matchSchema
-                        )
-                ),
-                "required", List.of("matches"),
-                "additionalProperties", false
-        );
+        Map<String, Object> column = object(Map.of(
+                "column", STRING,
+                "schemaField", Map.of("type", List.of("string", "null")),
+                "role", Map.of("type", "string",
+                        "enum", List.of("identifier", "measurement", "category", "date", "text")),
+                "confidence", NUMBER));
 
-       //Wrap the response schema in OpenAI's strict Structured Output format
-        Map<String, Object> jsonSchema = Map.of(
-                "name", "column_matching",
-                "strict", true,
-                "schema", matchesResponseSchema
-        );
+        return ask(prompt, "columns", object(Map.of("columns", array(column))), 2500);
+    }
 
-       //Build the request payload
+    // A short note for every finding and a summary of the whole dataset.
+    public String explain(String findingsJson, String scoresJson) {
+        String prompt = """
+                Below are the data quality problems found in a CSV dataset, and a score per
+                quality dimension (1.0 means no problems, null means it was not checked).
+
+                Problems, each with an index:
+                %s
+
+                Scores:
+                %s
+
+                For every problem write a note of at most two short sentences: why it matters
+                and how to fix it. Use only the information above. Do not mention row numbers.
+                Then write a report of two or three sentences about the overall quality of the dataset.
+                """.formatted(findingsJson, scoresJson);
+
+        Map<String, Object> item = object(Map.of("index", INTEGER, "note", STRING));
+
+        return ask(prompt, "explanations",
+                object(Map.of("report", STRING, "items", array(item))), 3000);
+    }
+
+    private String ask(String prompt, String schemaName, Map<String, Object> schema, int maxTokens) {
         Map<String, Object> request = Map.of(
-                "model", "qwen2.5-7b-instruct-1m",
-                "messages", List.of(
-                        Map.of(
-                                "role", "user",
-                                "content", prompt
-                        )
-                ),
+                "model", model,
+                "messages", List.of(Map.of("role", "user", "content", prompt)),
                 "response_format", Map.of(
                         "type", "json_schema",
-                        "json_schema", jsonSchema
-                ),
-
-
+                        "json_schema", Map.of("name", schemaName, "strict", true, "schema", schema)),
                 "temperature", 0.0,
-                "max_tokens", 2000,
+                "max_tokens", maxTokens,
                 "stream", false
         );
 
-        //Execute the POST request to the local LLM server
         JsonNode response = restClient.post()
                 .uri("/v1/chat/completions")
                 .body(request)
                 .retrieve()
                 .body(JsonNode.class);
 
-
         if (response == null) {
-            throw new IllegalStateException(
-                    "The AI returned an empty response"
-            );
+            throw new IllegalStateException("The AI returned an empty response.");
+        }
+        if ("length".equals(response.path("choices").path(0).path("finish_reason").asText(""))) {
+            throw new IllegalStateException("The AI response was cut off (max_tokens).");
         }
 
-        String finishReason = response.path("choices").path(0).path("finish_reason").asText("");
-        if ("length".equals(finishReason)) {
-            throw new IllegalStateException(
-                    "AI response was truncated (hit max_tokens). Increase max_tokens and retry."
-            );
+        String content = response.path("choices").path(0).path("message").path("content").asText();
+        if (content.isBlank()) {
+            throw new IllegalStateException("The AI returned an empty answer.");
         }
-
-
-
-        //Extract the generated JSON string from the response payload
-        return response.path("choices")
-                .path(0)
-                .path("message")
-                .path("content")
-                .asText();
+        return content;
     }
 
+    // in strict mode every property has to be listed as required
+    private static Map<String, Object> object(Map<String, Object> properties) {
+        return Map.of(
+                "type", "object",
+                "properties", properties,
+                "required", List.copyOf(properties.keySet()),
+                "additionalProperties", false);
+    }
+
+    private static Map<String, Object> array(Map<String, Object> items) {
+        return Map.of("type", "array", "items", items);
+
+    }
 }
