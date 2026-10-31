@@ -1,5 +1,6 @@
 package raise_data_quality.controller;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +13,7 @@ import raise_data_quality.service.AiService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import raise_data_quality.service.CsvProfilerService;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -27,10 +29,16 @@ public class AiController {
     private final AiService aiService;
     private final QualityChecker checker;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final CsvProfilerService csvProfilerService ;
 
-    public AiController(AiService aiService, QualityChecker checker) {
+    public AiController(
+            AiService aiService,
+            QualityChecker checker,
+            CsvProfilerService csvProfilerService
+    ) {
         this.aiService = aiService;
         this.checker = checker;
+        this.csvProfilerService = csvProfilerService;
     }
 
     @PostMapping("/analyze")
@@ -55,6 +63,13 @@ public class AiController {
 
         // 2. all the checks run in Java
         QualityChecker.Result result = checker.check(table, schema, infos);
+        // 3. AI independently analyzes the actual dataset
+        Map<String, Object> aiAnalysis = analyzeWithAi(
+                dataset.getOriginalFilename(),
+                table,
+                schema,
+                warnings
+        );
 
         // 3. the AI explains what was found
         String report = "";
@@ -67,7 +82,226 @@ public class AiController {
         }
 
         // 4. the answer for the frontend
-        return buildResponse(dataset.getOriginalFilename(), table, infos, result, report, warnings);
+        Map<String, Object> response = buildResponse(
+                dataset.getOriginalFilename(),
+                table,
+                infos,
+                result,
+                report,
+                warnings
+        );
+
+        response.put("aiAnalysis", aiAnalysis);
+
+        return response;    }
+
+    private Map<String, Object> analyzeWithAi(
+            String filename,
+            CsvTable table,
+            JsonNode schema,
+            List<String> warnings
+    ) {
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        try {
+            // 1. Generate dataset profile
+            CsvProfilerService.DatasetProfile profile =
+                    csvProfilerService.profile(filename, table);
+
+            String profileJson = objectMapper.writeValueAsString(profile);
+
+            // 2. Prepare actual CSV records for the AI
+            int maxRows = 100;
+
+            List<Map<String, Object>> records = new ArrayList<>();
+
+            for (int i = 0; i < Math.min(table.rows().size(), maxRows); i++) {
+
+                Map<String, Object> record = new LinkedHashMap<>();
+
+                // Data rows start at 1 (header is excluded)
+                record.put("row", i + 1);
+
+                Map<String, String> values = new LinkedHashMap<>();
+
+                for (int j = 0; j < table.header().size(); j++) {
+                    values.put(
+                            table.header().get(j),
+                            table.rows().get(i).get(j)
+                    );
+                }
+
+                record.put("values", values);
+                records.add(record);
+            }
+
+            // 3. Include sampling information
+            Map<String, Object> recordsPayload = new LinkedHashMap<>();
+
+            recordsPayload.put("totalRows", table.rows().size());
+            recordsPayload.put("analyzedRows", records.size());
+
+            recordsPayload.put(
+                    "samplingStrategy",
+                    table.rows().size() > maxRows
+                            ? "first_100_rows"
+                            : "all_rows"
+            );
+
+            recordsPayload.put("records", records);
+
+            String recordsJson =
+                    objectMapper.writeValueAsString(recordsPayload);
+
+            // 4. Ask the AI to analyze the data
+            String answer = aiService.analyzeDataQuality(
+                    profileJson,
+                    recordsJson,
+                    schema.toString()
+            );
+
+            JsonNode analysis = objectMapper.readTree(extractJson(answer));
+
+            // 5. Validate the AI findings against the actual dataset
+            List<Map<String, Object>> validFindings = validateAiFindings(
+                    analysis.path("findings"),
+                    table,
+                    records.size()
+            );
+
+            result.put("findings", validFindings);
+            result.put("observations", readStringArray(analysis.path("observations")));
+            result.put("uncertainties", readStringArray(analysis.path("uncertainties")));
+            result.put("analyzedRows", records.size());
+            result.put("totalRows", table.rows().size());
+
+        } catch (RuntimeException e) {
+            warnings.add(
+                    "AI data quality analysis failed: " + e.getMessage()
+            );
+
+            result.put("findings", List.of());
+            result.put("observations", List.of());
+            result.put("uncertainties", List.of());
+            result.put("analyzedRows", 0);
+            result.put("totalRows", table.rows().size());
+        }
+
+        return result;
+    }
+
+    private List<String> readStringArray(JsonNode node) {
+        List<String> values = new ArrayList<>();
+
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (item.isString()) {
+                    values.add(item.asText());
+                }
+            }
+        }
+
+        return values;
+    }
+
+    private List<Map<String, Object>> validateAiFindings(
+            JsonNode findings,
+            CsvTable table,
+            int analyzedRows
+    ) {
+        List<Map<String, Object>> validFindings = new ArrayList<>();
+
+        Set<String> usedFindings = new HashSet<>();
+
+        Set<String> validDimensions = new HashSet<>(
+                QualityChecker.DIMENSIONS
+        );
+
+        for (JsonNode finding : findings) {
+
+            String dimension = finding.path("dimension").asText("");
+            int row = finding.path("row").asInt(-1);
+            String column = finding.path("column").asText("");
+            String value = finding.path("value").asText("");
+
+            String issue = finding.path("issue").asText("");
+            String explanation = finding.path("explanation").asText("");
+            String suggestion = finding.path("suggestion").asText("");
+
+            String severity = finding.path("severity").asText("");
+
+            double confidence = finding.path("confidence").asDouble(-1);
+
+            // Check dimension
+            if (!validDimensions.contains(dimension)) {
+                continue;
+            }
+
+            // Check row number
+            if (row < 0 || row > analyzedRows) {
+                continue;
+            }
+
+            // Check severity
+            if (!Set.of("low", "medium", "high").contains(severity)) {
+                continue;
+            }
+
+            // Check confidence
+            if (confidence < 0.70 || confidence > 1.0) {
+                continue;
+            }
+
+            if (issue.isBlank() || explanation.isBlank()) {
+                continue;
+            }
+
+            // Dataset-level finding
+            if (row == 0) {
+                if (!column.isBlank() || !value.isBlank()) {
+                    continue;
+                }
+            } else {
+                // Check that the column actually exists
+                int columnIndex = table.header().indexOf(column);
+
+                if (columnIndex < 0) {
+                    continue;
+                }
+
+                // Check that the value matches the actual CSV cell
+                String actualValue = table.rows()
+                        .get(row - 1)
+                        .get(columnIndex);
+
+                if (!actualValue.equals(value)) {
+                    continue;
+                }
+            }
+
+            // Avoid duplicate findings
+            String key = dimension + "|" + row + "|" + column + "|" + issue;
+
+            if (!usedFindings.add(key)) {
+                continue;
+            }
+
+            Map<String, Object> validated = new LinkedHashMap<>();
+
+            validated.put("dimension", dimension);
+            validated.put("row", row);
+            validated.put("column", column);
+            validated.put("value", value);
+            validated.put("issue", issue);
+            validated.put("explanation", explanation);
+            validated.put("suggestion", suggestion);
+            validated.put("severity", severity);
+            validated.put("confidence", confidence);
+
+            validFindings.add(validated);
+        }
+
+        return validFindings;
     }
 
     private Map<String, Object> buildResponse(String filename, CsvTable table, List<ColumnInfo> infos,

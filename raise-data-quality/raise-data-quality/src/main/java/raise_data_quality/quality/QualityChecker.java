@@ -71,6 +71,8 @@ public class QualityChecker {
             switch (role) {
                 case "identifier" -> {
                     identifiers.add(c);
+
+                    mark(checked, "uniqueness", name);
                     checkDuplicates(findings, name, values);
                 }
                 case "measurement" -> {
@@ -102,12 +104,144 @@ public class QualityChecker {
             }
         }
 
-        checkDuplicateRows(findings, table, identifiers);
+        for (String column : table.header()) {
+            mark(checked, "uniqueness", column);
+        }
 
+        checkDuplicateRows(findings, table, identifiers);
         List<Finding> unique = dedupe(findings);
         unique.sort(Comparator.comparingInt(Finding::row));
         return new Result(unique, scores(unique, table, checked), roles);
     }
+
+// ---------- checks without maDMP ----------
+
+    public Result checkWithoutSchema(CsvTable table) {
+
+        List<Finding> findings = new ArrayList<>();
+        Map<String, Set<String>> checked = new HashMap<>();
+        Map<String, String> roles = new LinkedHashMap<>();
+
+        List<Integer> identifiers = new ArrayList<>();
+
+        for (int c = 0; c < table.header().size(); c++) {
+
+            String name = table.header().get(c);
+            List<String> values = table.column(c);
+
+            // Infer the column's role from its name and values.
+            String role = inferRoleWithoutSchema(name, values);
+            roles.put(name, role);
+
+            // Every column can be checked for missing values.
+            mark(checked, "completeness", name);
+            checkEmpty(findings, name, values, false);
+
+            switch (role) {
+
+                case "identifier" -> {
+                    identifiers.add(c);
+                    mark(checked, "uniqueness", name);
+                    checkDuplicates(findings, name, values);
+                }
+
+                case "measurement" -> {
+                    mark(checked, "validity", name);
+                    checkMeasurement(findings, name, values, false);
+                }
+
+                case "category" -> {
+                    mark(checked, "consistency", name);
+                    checkCategory(findings, name, values);
+                }
+
+                case "date" -> {
+                    mark(checked, "validity", name);
+                    mark(checked, "timeliness", name);
+                    checkDates(findings, name, values);
+                }
+
+                default -> {
+                    // No reliable rule inferred for this column.
+                }
+            }
+        }
+
+        // Check whether complete records are duplicated.
+        for (String column : table.header()) {
+            mark(checked, "uniqueness", column);
+        }
+
+        checkDuplicateRows(findings, table, identifiers);
+
+        List<Finding> unique = dedupe(findings);
+        unique.sort(Comparator.comparingInt(Finding::row));
+
+        return new Result(unique, scores(unique, table, checked), roles);
+    }
+
+
+    // Infer a conservative role without using maDMP or AI.
+    private String inferRoleWithoutSchema(
+            String columnName,
+            List<String> values) {
+
+        String name = columnName.toLowerCase(Locale.ROOT);
+
+        // Recognize likely identifier columns.
+        if (name.equals("id")
+                || name.endsWith("_id")
+                || columnName.endsWith("Id")
+                || name.contains("identifier")
+                || name.contains("uuid")) {
+            return "identifier";
+        }
+
+        int filled = 0;
+        int numbers = 0;
+        int dates = 0;
+
+        Set<String> distinct = new HashSet<>();
+
+        for (String value : values) {
+
+            if (value.isBlank()) {
+                continue;
+            }
+
+            filled++;
+            distinct.add(value);
+
+            if (CsvTable.toNumber(value) != null) {
+                numbers++;
+            } else if (toDate(value) != null) {
+                dates++;
+            }
+        }
+
+        if (filled == 0) {
+            return "text";
+        }
+
+        // A column is considered a measurement if at least 80%
+        // of its non-empty values are numeric.
+        if (numbers >= Math.ceil(filled * 0.8)) {
+            return "measurement";
+        }
+
+        // Date columns follow the same 80% rule.
+        if (dates >= Math.ceil(filled * 0.8)) {
+            return "date";
+        }
+
+        // Low-cardinality text columns are possible categories.
+        if (distinct.size() <= Math.max(5, filled / 2)) {
+            return "category";
+        }
+
+        return "text";
+    }
+
 
     // The AI suggests a role, here we only keep it if the data agrees.
     private String verifyRole(String role, List<String> values) {
