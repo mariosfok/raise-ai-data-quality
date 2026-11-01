@@ -6,6 +6,10 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 @Service
 public class MetadataRetrievalService {
 
@@ -19,10 +23,6 @@ public class MetadataRetrievalService {
 
         JsonNode metadata = record.path("metadata");
 
-        System.out.println("=== ZENODO FILES ===");
-        System.out.println(record.path("files").toPrettyString());
-        System.out.println("====================");
-
         String id = record.path("id").asString("");
         String doi = record.path("doi").asString("");
         String title = metadata.path("title").asString("");
@@ -32,7 +32,9 @@ public class MetadataRetrievalService {
                 .path("html")
                 .asString("https://zenodo.org/records/" + id);
 
-        String madmpContent = retrieveMadmpFile(record.path("files"));
+        String madmpContent = retrieveMadmpFile(
+                record.path("files")
+        );
 
         return new RetrievedMetadata(
                 id,
@@ -46,19 +48,40 @@ public class MetadataRetrievalService {
 
     private String retrieveMadmpFile(JsonNode files) {
 
-        if (!files.isArray()) {
+        if (!files.isArray() || files.isEmpty()) {
             return null;
         }
+
+        List<JsonNode> jsonFiles = new ArrayList<>();
 
         for (JsonNode file : files) {
 
             String filename = file.path("key").asString("");
+            String mimetype = file.path("type").asString("");
 
-            if (!filename.toLowerCase().contains("dmp")) {
-                continue;
+            boolean isJson =
+                    filename.toLowerCase().endsWith(".json") ||
+                            mimetype.toLowerCase().contains("json");
+
+            if (isJson) {
+                jsonFiles.add(file);
             }
+        }
 
-            // Το Zenodo επιστρέφει το URL στο links.self
+        // Prefer files whose names contain "dmp".
+        jsonFiles.sort(
+                Comparator.comparing(
+                        file -> !file.path("key")
+                                .asString("")
+                                .toLowerCase()
+                                .contains("dmp")
+                )
+        );
+
+        for (JsonNode file : jsonFiles) {
+
+            String filename = file.path("key").asString("");
+
             String downloadUrl = file.path("links")
                     .path("self")
                     .asString("");
@@ -68,15 +91,23 @@ public class MetadataRetrievalService {
             }
 
             try {
-                return restClient.get()
+
+                String content = restClient.get()
                         .uri(downloadUrl)
                         .retrieve()
                         .body(String.class);
 
+                if (content != null && !content.isBlank()) {
+                    return content;
+                }
+
             } catch (RestClientException exception) {
-                throw new IllegalStateException(
-                        "Could not retrieve maDMP file: " + filename,
-                        exception
+
+                System.err.println(
+                        "Failed to download Zenodo file: " +
+                                filename +
+                                " | URL: " + downloadUrl +
+                                " | Error: " + exception.getMessage()
                 );
             }
         }

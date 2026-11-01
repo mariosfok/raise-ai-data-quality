@@ -27,7 +27,7 @@ public class MetadataDiscoveryService {
     }
 
     public MetadataDiscoveryResult discover(
-            String doi,
+            String identifier,
             JsonNode uploadedMadmp
     ) {
 
@@ -42,46 +42,110 @@ public class MetadataDiscoveryService {
 
         JsonNode madmpDocument = uploadedMadmp;
 
-        if (doi != null && !doi.isBlank()) {
+        if (madmpDocument == null &&
+                identifier != null &&
+                !identifier.isBlank()) {
 
-            Optional<JsonNode> record =
-                    repositorySearchService.searchZenodoByDoi(doi);
+            if (isZenodoDoi(identifier)) {
 
-            if (record.isPresent()) {
+                Optional<JsonNode> record =
+                        repositorySearchService.searchZenodoByDoi(identifier);
 
-                repository = "Zenodo";
+                if (record.isPresent()) {
 
-                var retrieved =
-                        metadataRetrievalService.retrieve(record.get());
+                    var retrieved =
+                            metadataRetrievalService.retrieve(record.get());
 
-                recordId = retrieved.recordId();
-                foundDoi = retrieved.doi();
-                title = retrieved.title();
-                description = retrieved.description();
-                recordUrl = retrieved.recordUrl();
+                    repository = "Zenodo";
+                    recordId = retrieved.recordId();
+                    foundDoi = retrieved.doi();
+                    title = retrieved.title();
+                    description = retrieved.description();
+                    recordUrl = retrieved.recordUrl();
 
-                if (madmpDocument == null) {
                     madmpDocument = metadataParserService.parse(
                             retrieved.madmpContent()
+                    );
+
+                } else {
+                    warnings.add(
+                            "No matching Zenodo record was found for the DOI."
                     );
                 }
 
             } else {
-                warnings.add(
-                        "No matching record was found in Zenodo."
-                );
+
+                JsonNode candidates =
+                        repositorySearchService.searchZenodoForMadmp(identifier);
+
+                if (candidates.isArray()) {
+
+                    for (JsonNode candidate : candidates) {
+
+                        try {
+                            var retrieved =
+                                    metadataRetrievalService.retrieve(candidate);
+
+                            JsonNode document =
+                                    metadataParserService.parse(
+                                            retrieved.madmpContent()
+                                    );
+
+                            if (document == null) {
+                                continue;
+                            }
+
+                            JsonNode candidateSchema =
+                                    metadataParserService.findPayloadSchema(document);
+
+                            if (candidateSchema == null) {
+                                continue;
+                            }
+
+                            repository = "Zenodo";
+                            recordId = retrieved.recordId();
+                            foundDoi = retrieved.doi();
+                            title = retrieved.title();
+                            description = retrieved.description();
+                            recordUrl = retrieved.recordUrl();
+
+                            madmpDocument = document;
+
+                            break;
+
+                        } catch (Exception exception) {
+                            warnings.add(
+                                    "A candidate record could not be retrieved."
+                            );
+                        }
+                    }
+                }
+
+                if (madmpDocument == null) {
+                    warnings.add(
+                            "No matching maDMP with payload_schema was found."
+                    );
+                }
             }
         }
 
         JsonNode payloadSchema =
                 metadataParserService.findPayloadSchema(madmpDocument);
 
-        boolean metadataFound = title != null || description != null;
-        boolean madmpFound = payloadSchema != null;
+        boolean metadataFound =
+                title != null || description != null;
+
+        boolean madmpFound =
+                madmpDocument != null;
 
         if (madmpDocument == null) {
-            warnings.add("No maDMP document was provided or discovered.");
-        } else if (!madmpFound) {
+
+            warnings.add(
+                    "No maDMP document was provided or discovered."
+            );
+
+        } else if (!madmpFound || payloadSchema == null) {
+
             warnings.add(
                     "A maDMP document was found, but it contains no valid payload_schema."
             );
@@ -99,5 +163,13 @@ public class MetadataDiscoveryService {
                 payloadSchema,
                 warnings
         );
+    }
+
+    private boolean isZenodoDoi(String identifier) {
+
+        return identifier != null &&
+                identifier.trim()
+                        .replace("https://doi.org/", "")
+                        .startsWith("10.5281/zenodo.");
     }
 }

@@ -1,3 +1,4 @@
+
 package raise_data_quality.service.discovery;
 
 import org.springframework.stereotype.Service;
@@ -18,12 +19,10 @@ public class RepositorySearchService {
                 .build();
     }
 
-
     public Optional<JsonNode> searchZenodoByDoi(String doi) {
 
         String normalizedDoi = normalizeDoi(doi);
 
-        // 1. Try direct lookup using the Zenodo record ID.
         String prefix = "10.5281/zenodo.";
 
         if (normalizedDoi.startsWith(prefix)) {
@@ -43,41 +42,19 @@ public class RepositorySearchService {
                     return Optional.of(record);
                 }
 
-            } catch (RestClientException exception) {
-                // Direct lookup failed. Try the search API below.
+            } catch (RestClientException ignored) {
             }
         }
 
-        // 2. Fallback: search by the documented DOI field.
-        try {
-            JsonNode response = restClient.get()
-                    .uri(uriBuilder -> uriBuilder
-                            .path("/api/records")
-                            .queryParam("q", "doi:\"" + normalizedDoi + "\"")
-                            .queryParam("size", 1)
-                            .build())
-                    .retrieve()
-                    .body(JsonNode.class);
+        JsonNode results = searchZenodo(
+                "doi:\"" + normalizedDoi + "\""
+        );
 
-            if (response == null) {
-                return Optional.empty();
-            }
-
-            JsonNode hits = response.path("hits").path("hits");
-
-            if (!hits.isArray() || hits.isEmpty()) {
-                return Optional.empty();
-            }
-
-            return Optional.of(hits.get(0));
-
-        } catch (RestClientException exception) {
-            throw new IllegalStateException(
-                    "Could not search Zenodo for DOI: " + normalizedDoi,
-                    exception
-            );
+        if (!results.isArray() || results.isEmpty()) {
+            return Optional.empty();
         }
 
+        return Optional.of(results.get(0));
     }
 
     public JsonNode searchZenodo(String query) {
@@ -94,7 +71,7 @@ public class RepositorySearchService {
                             .path("/api/records")
                             .queryParam("q", query)
                             .queryParam("sort", "bestmatch")
-                            .queryParam("size", 5)
+                            .queryParam("size", 10)
                             .build())
                     .retrieve()
                     .body(JsonNode.class);
@@ -115,6 +92,26 @@ public class RepositorySearchService {
         }
     }
 
+    /**
+     * Searches for DMP records potentially related to a dataset PID.
+     */
+    public JsonNode searchZenodoForMadmp(String datasetPid) {
+
+        if (datasetPid != null && !datasetPid.isBlank()) {
+
+            JsonNode results = searchZenodo(
+                    "\"" + datasetPid.trim() + "\""
+            );
+
+            if (results.isArray() && !results.isEmpty()) {
+                return results;
+            }
+        }
+
+        return searchZenodo(
+                "\"data management plan\" OR maDMP"
+        );
+    }
 
     private String normalizeDoi(String doi) {
 

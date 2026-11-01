@@ -93,7 +93,7 @@ public class AiService {
         Map<String, Object> item = object(Map.of("index", INTEGER, "note", STRING));
 
         return ask(prompt, "explanations",
-                object(Map.of("report", STRING, "items", array(item))), 3000);
+                object(Map.of("report", STRING, "items", array(item))), 8128);
     }
 
     private String ask(String prompt, String schemaName, Map<String, Object> schema, int maxTokens) {
