@@ -73,181 +73,6 @@ public class AiService {
         return ask(prompt, "columns", object(Map.of("columns", array(column))), 2500);
     }
 
-    // Performs AI-based data quality analysis using the dataset,
-    // its profile and the available metadata schema.
-    public String analyzeDataQuality(
-            String profileJson,
-            String recordsJson,
-            String schemaJson
-    ) {
-        String prompt = """
-                You are an AI data quality analyst.
-
-                Your task is to independently analyze the supplied dataset
-                and identify potential data quality problems.
-
-                Dataset profile:
-                %s
-
-                Dataset records:
-                %s
-
-                maDMP payload schema:
-                %s
-
-                Analyze the data using these quality dimensions:
-
-                1. completeness:
-                   Missing, empty or incomplete values.
-
-                2. validity:
-                   Values that violate the declared schema, data types,
-                   formats, ranges or other explicit constraints.
-
-                3. uniqueness:
-                   Duplicate identifiers or duplicate records when
-                   the available information supports that conclusion.
-
-                4. consistency:
-                   Inconsistent category labels, formats, representations
-                   or values that appear contradictory within the dataset.
-
-                5. timeliness:
-                   Outdated or temporally inconsistent data, but only when
-                   the supplied metadata or dataset provides evidence
-                   about expected dates or update frequency.
-
-                For every finding provide:
-                - dimension: one of the five dimensions above.
-                - row: the 1-based data row number, excluding the CSV header.
-                  Use 0 when the finding concerns the entire dataset.
-                - column: the exact CSV column name, or an empty string
-                  for dataset-level findings.
-                - value: the exact problematic value, or an empty string
-                  when not applicable.
-                - issue: a short issue title.
-                - explanation: why this may be a quality problem.
-                - suggestion: a practical recommendation.
-                - severity: low, medium or high.
-                - confidence: a number between 0 and 1.
-
-                Important rules:
-                - Analyze the actual supplied records, not just column names.
-                - Use exact CSV column names and exact values.
-                - Never invent rows, values, schema fields or constraints.
-                - Do not assume a value is invalid merely because it is unusual.
-                - Do not invent minimum or maximum limits when none are supplied.
-                - Distinguish confirmed problems from possible anomalies.
-                - Do not report the same problem multiple times.
-                - If there is insufficient evidence, report the uncertainty
-                  instead of inventing a finding.
-                - A finding must be supported by the supplied data or metadata.
-                - Only report findings for records actually supplied.
-                - Return valid JSON matching the required response schema.
-                """.formatted(profileJson, recordsJson, schemaJson);
-
-        Map<String, Object> finding = object(Map.of(
-                "dimension", Map.of(
-                        "type", "string",
-                        "enum", List.of(
-                                "completeness",
-                                "validity",
-                                "uniqueness",
-                                "consistency",
-                                "timeliness"
-                        )
-                ),
-                "row", INTEGER,
-                "column", STRING,
-                "value", STRING,
-                "issue", STRING,
-                "explanation", STRING,
-                "suggestion", STRING,
-                "severity", Map.of(
-                        "type", "string",
-                        "enum", List.of("low", "medium", "high")
-                ),
-                "confidence", NUMBER
-        ));
-
-        Map<String, Object> responseSchema = object(Map.of(
-                "findings", array(finding),
-                "observations", array(STRING),
-                "uncertainties", array(STRING)
-        ));
-
-        return ask(prompt, "data_quality_analysis", responseSchema, 5000);
-    }
-    // Suggests a payload schema based on the dataset profile
-// and the AI metadata analysis.
-    public String suggestPayloadSchema(
-            String profileJson,
-            String metadataAnalysisJson
-    ) {
-        String prompt = """
-            You are an expert in dataset metadata and JSON Schema.
-
-            Your task is to suggest a JSON Schema payload for the
-            supplied CSV dataset.
-
-            Dataset profile:
-            %s
-
-            Metadata analysis:
-            %s
-
-            For every CSV column, suggest:
-            - column: the exact original CSV column name.
-            - type: one of string, integer, number, boolean.
-            - description: a short description of the field.
-            - confidence: a number between 0 and 1.
-            - evidence: why this type was selected.
-
-            Important rules:
-            - Include every column from the CSV profile.
-            - Never rename or invent CSV columns.
-            - Consider both column names and actual value distributions.
-            - Distinguish the intended data type from incorrectly formatted
-              individual values.
-            - For example, if a column represents a measurement and most
-              values are numeric, do not classify the entire column as
-              string just because one value contains text.
-            - Use integer only when values are whole numbers.
-            - Use number for decimal or other numeric measurements.
-            - Use string for identifiers only when their representation
-              is textual or leading zeros must be preserved.
-            - Do not invent minimum or maximum constraints.
-            - Do not assume that a field is required.
-            - If uncertain, choose the most reasonable type and explain
-              the uncertainty in evidence.
-            - Return valid JSON matching the required response schema.
-            """.formatted(profileJson, metadataAnalysisJson);
-
-        Map<String, Object> column = object(Map.of(
-                "column", STRING,
-                "type", Map.of(
-                        "type", "string",
-                        "enum", List.of(
-                                "string", "integer", "number", "boolean"
-                        )
-                ),
-                "description", STRING,
-                "confidence", NUMBER,
-                "evidence", STRING
-        ));
-
-        Map<String, Object> responseSchema = object(Map.of(
-                "columns", array(column),
-                "uncertainties", array(STRING)
-        ));
-
-        return ask(
-                prompt,
-                "schema_suggestion",
-                responseSchema,
-                3000
-        );
-    }
     // A short note for every finding and a summary of the whole dataset.
     public String explain(String findingsJson, String scoresJson) {
         String prompt = """
@@ -270,69 +95,7 @@ public class AiService {
         return ask(prompt, "explanations",
                 object(Map.of("report", STRING, "items", array(item))), 3000);
     }
-    // Compares a CSV dataset with repository records to identify
-// whether one of them represents the same or a sufficiently
-// relevant dataset.
-    public String matchMetadataCandidates(
-            String profileJson,
-            String candidatesJson
-    ) {
-        String prompt = """
-            You are a dataset metadata matching assistant.
 
-            Your task is to determine whether any of the repository
-            records below represents the same dataset as the supplied CSV,
-            or is sufficiently relevant to provide its metadata.
-
-            CSV dataset profile:
-            %s
-
-            Zenodo candidate records:
-            %s
-
-            Evaluate each candidate using:
-            1. Dataset subject and purpose.
-            2. Column names and their meaning.
-            3. Dataset description and keywords.
-            4. Available filenames.
-            5. Whether the candidate appears to contain the same dataset,
-               rather than merely discussing a related topic.
-
-            Important rules:
-            - Compare the actual dataset characteristics, not just titles.
-            - A shared word or topic is not enough to establish a match.
-            - Prefer candidates whose description, columns or filenames
-              provide evidence of the same dataset.
-            - Do not assume that a candidate contains data just because
-              its title sounds relevant.
-            - Select only a record whose ID appears in the supplied candidates.
-            - Never invent a record ID or dataset characteristics.
-            - You may reject all candidates if none is sufficiently relevant.
-            - If the evidence is weak or ambiguous, reject the candidates.
-            - Confidence must reflect the strength of the available evidence.
-            - If isRelevant is false, selectedRecordId must be null.
-            - If isRelevant is true, selectedRecordId must contain the
-              exact ID of the selected candidate.
-            - Return valid JSON matching the required response schema.
-            """.formatted(profileJson, candidatesJson);
-
-        Map<String, Object> responseSchema = object(Map.of(
-                "selectedRecordId", Map.of(
-                        "type", List.of("string", "null")
-                ),
-                "isRelevant", Map.of("type", "boolean"),
-                "confidence", NUMBER,
-                "reason", STRING,
-                "matchedCharacteristics", array(STRING)
-        ));
-
-        return ask(
-                prompt,
-                "metadata_matching",
-                responseSchema,
-                1500
-        );
-    }
     private String ask(String prompt, String schemaName, Map<String, Object> schema, int maxTokens) {
         Map<String, Object> request = Map.of(
                 "model", model,
@@ -473,5 +236,75 @@ public class AiService {
 
         return ask(prompt, "metadata_analysis", responseSchema, 3000);
     }
+
+    // Suggests the rules of a payload schema for a dataset that has no maDMP.
+    // The AI returns a list of fields (fixed shape, so strict mode works);
+    // Java builds the JSON Schema from it and checks every rule against the data.
+    public String suggestSchema(
+            String profileJson,
+            String summaryJson,
+            String datasetTitle,
+            String datasetDescription
+    ) {
+
+        String prompt = """
+                You help write the payload schema of a machine-actionable data management plan (maDMP)
+                for a CSV dataset that does not have one.
+
+                Dataset title:
+                %s
+
+                Dataset description:
+                %s
+
+                Column profile (inferred type, empty cells, distinct values, counts per type):
+                %s
+
+                Most frequent values per column:
+                %s
+
+                For every column propose one field:
+                - column: the exact CSV column name.
+                - type: string, integer or number. Yes/no or true/false columns are string with an enum.
+                - format: "date" if the column holds dates, otherwise null.
+                - enum: the allowed values, ONLY for a category column with a small fixed set of labels.
+                  Use the spelling that appears most often in the data. Otherwise an empty list.
+                - minimum / maximum: ONLY limits that follow from the meaning of the column
+                  (a length or a count cannot be negative, a percentage is 0 to 100, a month is 1 to 12).
+                  Never copy the smallest or largest value of the data. Otherwise null.
+                - pattern: a regular expression ONLY for identifiers or codes with a clear fixed format.
+                  Otherwise null.
+                - required: true if every record should have a value in this column.
+                - description: one short sentence about what the column holds.
+                - rationale: one short sentence about which names, values or metadata support these rules.
+
+                Use only the information above. Do not invent columns.
+                """.formatted(
+                datasetTitle == null || datasetTitle.isBlank()
+                        ? "Not provided" : datasetTitle,
+                datasetDescription == null || datasetDescription.isBlank()
+                        ? "Not provided" : datasetDescription,
+                profileJson,
+                summaryJson
+        );
+
+        Map<String, Object> field = object(Map.of(
+                "column", STRING,
+                "type", Map.of("type", "string",
+                        "enum", List.of("string", "integer", "number")),
+                "format", Map.of("type", List.of("string", "null")),
+                "enum", array(STRING),
+                "minimum", Map.of("type", List.of("number", "null")),
+                "maximum", Map.of("type", List.of("number", "null")),
+                "pattern", Map.of("type", List.of("string", "null")),
+                "required", Map.of("type", "boolean"),
+                "description", STRING,
+                "rationale", STRING
+        ));
+
+        return ask(prompt, "schema_suggestion",
+                object(Map.of("fields", array(field))), 4000);
+    }
+
 
 }

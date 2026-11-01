@@ -14,11 +14,5 @@ public record MetadataDiscoveryResult(
         String description,
         String recordUrl,
         JsonNode payloadSchema,
-        List<String> warnings,
-
-        // New fields for AI fallback
-        JsonNode metadataAnalysis,
-        JsonNode schemaSuggestion,
-        String schemaSource
-) {
-}
+        List<String> warnings
+) {}
