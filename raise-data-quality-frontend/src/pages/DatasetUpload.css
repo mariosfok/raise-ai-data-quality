@@ -265,3 +265,82 @@
     width: 100%;
   }
 }
+.upload-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mode-option input {
+  accent-color: #2563eb;
+  align-self: flex-start;
+}
+
+.mode-option strong {
+  font-size: 15px;
+}
+
+.mode-option span {
+  font-size: 13px;
+  color: #777;
+  line-height: 1.5;
+}
+
+.mode-option:hover {
+  border-color: #2563eb;
+}
+
+.mode-option.active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.05);
+}
+
+@media (max-width: 800px) {
+  .upload-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.madmp-file-input {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 13px;
+  cursor: pointer;
+  color: #475569;
+}
+
+.madmp-file-input:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.madmp-file-input::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 7px;
+  background: #e2e8f0;
+  color: #334155;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.madmp-file-input::file-selector-button:hover {
+  background: #cbd5e1;
+}

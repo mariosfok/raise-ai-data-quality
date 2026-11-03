@@ -5,6 +5,8 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -14,6 +16,7 @@ import java.util.Map;
 @Service
 public class AiService {
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private static final Map<String, Object> STRING = Map.of("type", "string");
     private static final Map<String, Object> NUMBER = Map.of("type", "number");
     private static final Map<String, Object> INTEGER = Map.of("type", "integer");
@@ -306,5 +309,345 @@ public class AiService {
                 object(Map.of("fields", array(field))), 4000);
     }
 
+    // Looks for problems that need meaning to be seen. The rules of the maDMP
+    // (types, limits, allowed values, missing cells, duplicate ids) are checked in Java.
+    // Row numbers are not asked for: Java finds the rows of the value itself.
 
+    // Looks for semantic consistency and plausibility issues using AI.
+    public String assessDataQuality(String profileJson, String schemaJson) {
+
+        String prompt = """
+            You are an AI data quality analyst.
+
+            Your task is to identify semantic consistency and plausibility
+            problems in a CSV dataset.
+
+            You receive:
+            - A profile of the CSV columns, computed over ALL rows.
+            - The payload schema describing the meaning and rules of the fields.
+
+            Column profile:
+            %s
+
+            Payload schema:
+            %s
+
+            IMPORTANT:
+            Deterministic Java checks have already checked:
+            - Missing required values.
+            - Incorrect data types.
+            - Values outside schema minimum or maximum.
+            - Values outside schema allowed lists (enum).
+            - Duplicate identifiers.
+
+            Do NOT repeat these findings.
+
+            YOUR TWO MAIN TASKS:
+
+            1. SEMANTIC CONSISTENCY
+
+            Look for different values in the SAME column that probably
+            represent the same real-world concept.
+
+            Examples:
+            - "Iris-virginica" and "iRis-virginica"
+              probably represent the same category.
+            - "Iris-virginica" and "Iris-virginicaa"
+              may indicate a typing mistake.
+            - "Iris-setosa" and "setosa"
+              may represent the same category, depending on the context.
+
+            Look for:
+            - Different capitalization.
+            - Minor spelling mistakes.
+            - Extra or missing characters.
+            - Inconsistent naming conventions.
+            - Different labels that probably describe the same concept.
+
+            Do not assume that two values are equivalent just because
+            they look similar. Consider the column meaning and schema.
+
+            Report the suspicious value, not the value that appears correct.
+            In the explanation, mention the other value it may correspond to.
+
+            2. PLAUSIBILITY
+
+            Look for values that are unusual or highly unlikely given
+            the meaning of the column and the available data.
+
+            Consider:
+            - The meaning of the schema field.
+            - The column name and description.
+            - The minimum and maximum values.
+            - The distribution and frequency of values, when available.
+            - Whether a value is far away from the other observations.
+
+            Examples:
+            - A petal width of 231 is highly suspicious when the values
+              represent measurements in centimetres.
+            - A petal width of 0.1 is not automatically suspicious.
+            - An unusual value is not necessarily an incorrect value.
+
+            Do not report a value only because it is the minimum or maximum.
+            Look for meaningful evidence that makes it suspicious.
+
+            GENERAL RULES:
+
+            - Only analyze columns included in the supplied profile.
+            - Every column in the profile is already matched to a schema field.
+            - Use the schema field meaning as context.
+            - Do not report missing cells, type violations, schema violations
+              or duplicate identifiers.
+            - Do not invent values or column names.
+            - The "value" must be copied exactly from the supplied profile:
+              examples, valueCounts, min or max.
+            - If you cannot identify an exact suspicious value, use null
+              only for a problem concerning the entire column.
+            - Do not invent row numbers.
+            - Do not modify, normalize or automatically correct any data.
+            - Do not claim that a possible typo is definitely incorrect.
+            - If there is insufficient evidence, do not report a finding.
+            - If nothing is suspicious, return an empty findings list.
+
+            For each finding:
+
+            - dimension: either "consistency" or "plausibility".
+            - issue: a short title of at most 6 words.
+            - column: the exact original CSV column name.
+            - value: the exact suspicious value, or null for a whole-column issue.
+            - explanation: explain the evidence and what should be checked.
+              For consistency findings, mention the other value that may
+              represent the same concept.
+              For plausibility findings, explain why the value is unusual
+              without claiming it is definitely wrong.
+            - severity: low, medium or high.
+
+            Be conservative. Prefer a small number of well-supported findings
+            over many speculative findings.
+            """.formatted(profileJson, schemaJson);
+
+        Map<String, Object> finding = object(Map.of(
+                "dimension", Map.of(
+                        "type", "string",
+                        "enum", List.of("consistency", "plausibility")
+                ),
+                "issue", STRING,
+                "column", STRING,
+                "value", Map.of("type", List.of("string", "null")),
+                "explanation", STRING,
+                "severity", Map.of(
+                        "type", "string",
+                        "enum", List.of("low", "medium", "high")
+                )
+        ));
+
+        return ask(
+                prompt,
+                "data_quality_assessment",
+                object(Map.of("findings", array(finding))),
+                3000
+        );
+    }
+
+
+    // Generates a conservative payload schema when the maDMP has no suitable schema.
+// AI suggests field names, types and descriptions.
+// Java constructs the actual JSON Schema.
+    public String generatePayloadSchema(
+            String profileJson,
+            String datasetMetadataJson) {
+
+        String systemPrompt = """
+            You are an expert in scientific data management
+            and JSON Schema generation.
+
+            Your task is to infer a conservative payload schema
+            for a CSV dataset using its profile and maDMP metadata.
+
+            RULES:
+
+            - Include every CSV column exactly once.
+            - "column" must be the exact original CSV column name.
+            - "field" must be a meaningful snake_case field name.
+            - Use only these types: string, integer, number.
+            - Use "string" for identifiers and categorical values.
+            - Use "number" for decimal measurements.
+            - Use "integer" only when the evidence supports it.
+            - Use format "date-time" only for clearly identifiable
+              date-time columns. Otherwise return null.
+            - Provide a short description of each field.
+            - Do not invent required fields.
+            - Do not invent enum values.
+            - Do not invent minimum or maximum values.
+            - Do not assume empty values are invalid.
+            - Do not infer scientific restrictions without evidence.
+            - Base your decisions on the supplied profile and metadata.
+            - If uncertain about a type, use string.
+            - Return only the requested structured JSON.
+            """;
+
+        String userPrompt = """
+            Generate a conservative payload schema for this dataset.
+
+            CSV PROFILE:
+            %s
+
+            SELECTED DATASET METADATA:
+            %s
+            """.formatted(profileJson, datasetMetadataJson);
+
+        Map<String, Object> field = object(Map.of(
+                "column", STRING,
+                "field", STRING,
+                "type", Map.of(
+                        "type", "string",
+                        "enum", List.of("string", "integer", "number")
+                ),
+                "format", Map.of(
+                        "type", List.of("string", "null")
+                ),
+                "description", STRING
+        ));
+
+        Map<String, Object> responseSchema = object(Map.of(
+                "fields", array(field)
+        ));
+
+        String fieldsJson = askWithSystemPrompt(
+                systemPrompt,
+                userPrompt,
+                "payload_schema_fields",
+                responseSchema,
+                4000
+        );
+
+        try {
+            JsonNode response = objectMapper.readTree(fieldsJson);
+            JsonNode fields = response.path("fields");
+
+            if (!fields.isArray() || fields.isEmpty()) {
+                throw new IllegalStateException(
+                        "AI did not generate any schema fields.");
+            }
+
+            Map<String, Object> properties = new LinkedHashMap<>();
+
+            for (JsonNode fieldNode : fields) {
+
+                String fieldName = fieldNode.path("field").asText("").trim();
+                String type = fieldNode.path("type").asText("").trim();
+                String format = fieldNode.path("format").asText("");
+
+                if (fieldName.isBlank()) {
+                    throw new IllegalStateException(
+                            "AI generated a schema field without a name.");
+                }
+
+                if (!List.of("string", "integer", "number").contains(type)) {
+                    throw new IllegalStateException(
+                            "AI generated an unsupported field type: " + type);
+                }
+
+                if (properties.containsKey(fieldName)) {
+                    throw new IllegalStateException(
+                            "AI generated a duplicate schema field: " + fieldName);
+                }
+
+                Map<String, Object> property = new LinkedHashMap<>();
+
+                property.put("type", type);
+
+                if ("date-time".equals(format) && "string".equals(type)) {
+                    property.put("format", "date-time");
+                }
+
+                String description = fieldNode.path("description").asText("");
+
+                if (!description.isBlank()) {
+                    property.put("description", description);
+                }
+
+                properties.put(fieldName, property);
+            }
+
+            Map<String, Object> payloadSchema = new LinkedHashMap<>();
+
+            payloadSchema.put("$schema",
+                    "https://json-schema.org/draft/2020-12/schema");
+            payloadSchema.put("type", "object");
+            payloadSchema.put("properties", properties);
+            payloadSchema.put("required", List.of());
+            payloadSchema.put("additionalProperties", false);
+
+            return objectMapper.writeValueAsString(payloadSchema);
+
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Could not build payload schema from AI response.", e);
+        }
+    }
+    private String askWithSystemPrompt(
+            String systemPrompt,
+            String userPrompt,
+            String schemaName,
+            Map<String, Object> schema,
+            int maxTokens) {
+
+        Map<String, Object> request = Map.of(
+                "model", model,
+                "messages", List.of(
+                        Map.of(
+                                "role", "system",
+                                "content", systemPrompt
+                        ),
+                        Map.of(
+                                "role", "user",
+                                "content", userPrompt
+                        )
+                ),
+                "response_format", Map.of(
+                        "type", "json_schema",
+                        "json_schema", Map.of(
+                                "name", schemaName,
+                                "strict", true,
+                                "schema", schema
+                        )
+                ),
+                "temperature", 0.0,
+                "max_tokens", maxTokens,
+                "stream", false
+        );
+
+        JsonNode response = restClient.post()
+                .uri("/v1/chat/completions")
+                .body(request)
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "The AI returned an empty response.");
+        }
+
+        if ("length".equals(
+                response.path("choices").path(0)
+                        .path("finish_reason").asText(""))) {
+
+            throw new IllegalStateException(
+                    "The AI response was cut off (max_tokens).");
+        }
+
+        String content = response.path("choices")
+                .path(0)
+                .path("message")
+                .path("content")
+                .asText("");
+
+        if (content.isBlank()) {
+            throw new IllegalStateException(
+                    "The AI returned an empty answer.");
+        }
+
+        return content;
+    }
 }

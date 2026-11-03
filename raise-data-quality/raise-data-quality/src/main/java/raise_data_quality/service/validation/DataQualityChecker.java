@@ -54,10 +54,10 @@ public class DataQualityChecker {
             // CSV column -> schema field
             Map<String, String> mapping = new HashMap<>();
 
-            for (JsonNode m : columnMatches.path("matches")) {
+            for (JsonNode m : columnMatches.path("columns")) {
                 if (m.path("matched").asBoolean(false)) {
                     mapping.put(
-                            m.path("csvColumn").asText(),
+                            m.path("column").asText(),
                             m.path("schemaField").asText()
                     );
                 }
@@ -87,7 +87,7 @@ public class DataQualityChecker {
                 records.add(record);
 
                 // Record numbers start at 1 for the first data row.
-                int rowNo = (int) record.getRecordNumber() - 1;
+                int rowNo = (int) record.getRecordNumber();
 
                 // Completeness and validity
                 for (int c = 0; c < header.size(); c++) {
@@ -205,7 +205,7 @@ public class DataQualityChecker {
                     out.add(new Finding(
                             "consistency",
                             "Numeric value in text column",
-                            (int) rec.getRecordNumber() - 1,
+                            (int) rec.getRecordNumber(),
                             col,
                             v,
                             "Column '" + col + "' ('" + field

@@ -1,4 +1,3 @@
-
 package raise_data_quality.service.discovery;
 
 import org.springframework.stereotype.Service;
@@ -144,7 +143,7 @@ public class MetadataDiscoveryService {
                     "No maDMP document was provided or discovered."
             );
 
-        } else if (!madmpFound || payloadSchema == null) {
+        } else if (payloadSchema == null) {
 
             warnings.add(
                     "A maDMP document was found, but it contains no valid payload_schema."
