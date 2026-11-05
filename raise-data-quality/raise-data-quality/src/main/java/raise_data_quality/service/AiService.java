@@ -237,7 +237,7 @@ public class AiService {
                 "uncertainties", array(STRING)
         ));
 
-        return ask(prompt, "metadata_analysis", responseSchema, 3000);
+        return ask(prompt, "metadata_analysis", responseSchema, 5000);
     }
 
     // Suggests the rules of a payload schema for a dataset that has no maDMP.
