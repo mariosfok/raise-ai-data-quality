@@ -1,5 +1,8 @@
+import { useNavigate } from 'react-router-dom';
 
 export default function Dashboard() {
+  const navigate = useNavigate();
+
   return (
     <div className="dashboard">
       <header className="page-header">
@@ -9,7 +12,10 @@ export default function Dashboard() {
           <p>Monitor your datasets and data quality activities.</p>
         </div>
 
-        <button className="primary-button">
+        <button
+          className="primary-button"
+          onClick={() => navigate('/datasets/upload')}
+        >
           + Upload Dataset
         </button>
       </header>
@@ -17,12 +23,22 @@ export default function Dashboard() {
       <section className="welcome-card">
         <div>
           <span className="welcome-label">RAISE DATA QUALITY ASSISTANT</span>
+
           <h2>Better data starts with better quality.</h2>
+
           <p>
-            Discover metadata, validate datasets and identify
-            potential data quality issues in one place.
+            Discover metadata, validate datasets and identify potential data
+            quality issues in one place.
           </p>
+
+          <button
+            className="welcome-button"
+            onClick={() => navigate('/datasets/upload')}
+          >
+            Get Started →
+          </button>
         </div>
+
         <div className="welcome-symbol">✦</div>
       </section>
 
@@ -58,6 +74,10 @@ export default function Dashboard() {
             <h2>Recent Activity</h2>
             <p>Your latest dataset operations</p>
           </div>
+
+          <button className="text-button" onClick={() => navigate('/datasets')}>
+            View Datasets →
+          </button>
         </div>
 
         <div className="empty-state">

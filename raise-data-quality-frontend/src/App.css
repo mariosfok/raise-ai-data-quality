@@ -244,7 +244,7 @@
 
 .empty-state h3 {
   font-size: 14px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .empty-state p {
@@ -317,4 +317,71 @@
   .stats-grid {
     grid-template-columns: 1fr;
   }
+
+  
+.welcome-button {
+  margin-top: 20px;
+  padding: 11px 17px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.2s ease;
+}
+
+.welcome-button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.text-button {
+  border: none;
+  background: transparent;
+  color: #3975e8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  color: #245bc0;
+}
+
+.datasets-card {
+  min-height: 350px;
+}
+
+.datasets-card .empty-state .primary-button {
+  margin-top: 20px;
+}
+
+.nav-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .sidebar-brand h2,
+  .sidebar-brand span,
+  .nav-label {
+    display: none;
+  }
+
+  .sidebar-brand {
+    margin-bottom: 35px;
+  }
+
+  .sidebar-nav {
+    align-items: center;
+  }
+
+  .nav-item {
+    width: 100%;
+  }
+
+  .page-header {
+    flex-wrap: wrap;
+  }
+}
+
 }

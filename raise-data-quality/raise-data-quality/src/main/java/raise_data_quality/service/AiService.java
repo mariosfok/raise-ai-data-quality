@@ -316,115 +316,100 @@ public class AiService {
     // Looks for semantic consistency and plausibility issues using AI.
     public String assessDataQuality(String profileJson, String schemaJson) {
 
+
         String prompt = """
-            You are an AI data quality analyst.
+    You are an AI-powered Data Quality Assessment system.
 
-            Your task is to identify semantic consistency and plausibility
-            problems in a CSV dataset.
+    Your task is to analyze a CSV dataset using:
+    - A profile of its columns, computed over ALL rows.
+    - The maDMP payload schema describing the dataset.
 
-            You receive:
-            - A profile of the CSV columns, computed over ALL rows.
-            - The payload schema describing the meaning and rules of the fields.
+    COLUMN PROFILE:
+    %s
 
-            Column profile:
-            %s
+    PAYLOAD SCHEMA:
+    %s
 
-            Payload schema:
-            %s
+    YOUR TASK:
+    Evaluate the dataset for:
 
-            IMPORTANT:
-            Deterministic Java checks have already checked:
-            - Missing required values.
-            - Incorrect data types.
-            - Values outside schema minimum or maximum.
-            - Values outside schema allowed lists (enum).
-            - Duplicate identifiers.
+    1. SEMANTIC CONSISTENCY
+    Identify potential inconsistencies in values that may
+    represent the same real-world concept.
 
-            Do NOT repeat these findings.
+    Examine:
+    - Different capitalization.
+    - Minor spelling mistakes.
+    - Missing or additional characters.
+    - Inconsistent naming conventions.
+    - Different representations of the same category.
 
-            YOUR TWO MAIN TASKS:
+    2. PLAUSIBILITY
+    Identify values or patterns that appear unusual,
+    unrealistic or semantically unreasonable.
 
-            1. SEMANTIC CONSISTENCY
+    Consider:
+    - The meaning of each column.
+    - The dataset description and schema.
+    - The distribution and frequency of values.
+    - Relationships between values, when supported by the profile.
+    - Whether a value is unusual in its actual context.
 
-            Look for different values in the SAME column that probably
-            represent the same real-world concept.
+    3. COMPLETENESS
+    Identify missing or incomplete information,
+    particularly in fields expected to contain data.
 
-            Examples:
-            - "Iris-virginica" and "iRis-virginica"
-              probably represent the same category.
-            - "Iris-virginica" and "Iris-virginicaa"
-              may indicate a typing mistake.
-            - "Iris-setosa" and "setosa"
-              may represent the same category, depending on the context.
+    4. VALIDITY
+    Identify values that appear incompatible with the
+    expected data types, formats or schema constraints.
 
-            Look for:
-            - Different capitalization.
-            - Minor spelling mistakes.
-            - Extra or missing characters.
-            - Inconsistent naming conventions.
-            - Different labels that probably describe the same concept.
+    5. UNIQUENESS
+    Identify potential duplicate identifiers or records.
 
-            Do not assume that two values are equivalent just because
-            they look similar. Consider the column meaning and schema.
+    EVIDENCE REQUIREMENTS:
 
-            Report the suspicious value, not the value that appears correct.
-            In the explanation, mention the other value it may correspond to.
+    - Every finding must be supported by evidence in the input.
+    - Never invent values, spelling mistakes or differences.
+    - For consistency findings, identify at least TWO
+      different values that may represent the same concept.
+    - Copy both values exactly as they appear in the profile.
+    - If two values are identical, they are not inconsistent.
+    - Different categories do not automatically indicate
+      a consistency problem.
+    - Do not assume that a rare value is incorrect.
+    - Do not assume that an unusual value is necessarily wrong.
+    - Explain why the evidence suggests a potential problem.
+    - If the profile does not provide enough evidence,
+      do not report the finding.
+    - Never invent row numbers.
+    - Do not automatically correct or modify the data.
 
-            2. PLAUSIBILITY
+    IMPORTANT:
+    A possible anomaly is not necessarily an error.
+    Distinguish between confirmed violations and
+    potential issues that require human review.
 
-            Look for values that are unusual or highly unlikely given
-            the meaning of the column and the available data.
+    Do not repeat the same underlying issue.
+    Prefer fewer well-supported findings over speculative ones.
+    If no problems are supported by the available evidence,
+    return an empty findings array.
 
-            Consider:
-            - The meaning of the schema field.
-            - The column name and description.
-            - The minimum and maximum values.
-            - The distribution and frequency of values, when available.
-            - Whether a value is far away from the other observations.
+    OUTPUT REQUIREMENTS:
 
-            Examples:
-            - A petal width of 231 is highly suspicious when the values
-              represent measurements in centimetres.
-            - A petal width of 0.1 is not automatically suspicious.
-            - An unusual value is not necessarily an incorrect value.
+    For every finding provide:
+    - dimension: consistency, plausibility, completeness,
+      validity or uniqueness.
+    - issue: a short descriptive title.
+    - column: exact original CSV column name.
+    - value: exact suspicious value, or null for a
+      dataset-level issue.
+    - explanation: explain the evidence and why it matters.
+      For consistency, explicitly mention the other value
+      being compared.
+    - severity: low, medium or high.
 
-            Do not report a value only because it is the minimum or maximum.
-            Look for meaningful evidence that makes it suspicious.
-
-            GENERAL RULES:
-
-            - Only analyze columns included in the supplied profile.
-            - Every column in the profile is already matched to a schema field.
-            - Use the schema field meaning as context.
-            - Do not report missing cells, type violations, schema violations
-              or duplicate identifiers.
-            - Do not invent values or column names.
-            - The "value" must be copied exactly from the supplied profile:
-              examples, valueCounts, min or max.
-            - If you cannot identify an exact suspicious value, use null
-              only for a problem concerning the entire column.
-            - Do not invent row numbers.
-            - Do not modify, normalize or automatically correct any data.
-            - Do not claim that a possible typo is definitely incorrect.
-            - If there is insufficient evidence, do not report a finding.
-            - If nothing is suspicious, return an empty findings list.
-
-            For each finding:
-
-            - dimension: either "consistency" or "plausibility".
-            - issue: a short title of at most 6 words.
-            - column: the exact original CSV column name.
-            - value: the exact suspicious value, or null for a whole-column issue.
-            - explanation: explain the evidence and what should be checked.
-              For consistency findings, mention the other value that may
-              represent the same concept.
-              For plausibility findings, explain why the value is unusual
-              without claiming it is definitely wrong.
-            - severity: low, medium or high.
-
-            Be conservative. Prefer a small number of well-supported findings
-            over many speculative findings.
-            """.formatted(profileJson, schemaJson);
+    Return only the required structured JSON.
+    """.formatted(profileJson, schemaJson);
 
         Map<String, Object> finding = object(Map.of(
                 "dimension", Map.of(

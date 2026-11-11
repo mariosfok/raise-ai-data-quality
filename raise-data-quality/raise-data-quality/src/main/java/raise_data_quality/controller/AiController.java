@@ -75,18 +75,18 @@ public class AiController {
                 StandardCharsets.UTF_8
         );
 
-        // 3. Read CSV
+        // Parse the CSV and generate a profile for AI analysis.
         Csv csv = readCsv(datasetContent);
 
         if (csv.header().isEmpty()) {
             throw new IllegalArgumentException("CSV file has no columns.");
         }
 
-        // 4. Create CSV profile
+        // Load the maDMP and locate the dataset associated with the uploaded CSV.
         List<Map<String, Object>> profile = profile(csv);
         String profileJson = objectMapper.writeValueAsString(profile);
 
-        // 5. Read maDMP
+        // Read maDMP
         JsonNode madmpRoot = objectMapper.readTree(madmpContent);
         JsonNode datasets = madmpRoot.path("dmp").path("dataset");
 
@@ -108,11 +108,10 @@ public class AiController {
             );
         }
 
-        // 7. Search for an existing payload_schema
+        // Use an existing payload schema or generate one if necessary.
         JsonNode payloadSchema = findPayloadSchema(matchingDataset);
         boolean generatedSchema = false;
 
-        // 8. Generate a schema with AI if no valid schema exists
         if (payloadSchema == null || !isValidPayloadSchema(payloadSchema)) {
 
             String datasetMetadataJson = objectMapper.writeValueAsString(
@@ -135,7 +134,7 @@ public class AiController {
             generatedSchema = true;
         }
 
-        // 9. Ask AI to match CSV columns with schema fields
+        // Match CSV columns to the corresponding schema fields.
         String columnMatchesJson = aiService.describeColumns(
                 profileJson,
                 payloadSchema.toString()
@@ -145,7 +144,7 @@ public class AiController {
                 extractJson(columnMatchesJson)
         );
 
-        // 10. Clean and validate column matches
+        // Clean and validate column matches
         // cleanMatches requires: raw matches, CSV headers, and schema
         JsonNode columnMatches = cleanMatches(
                 rawMatches,
@@ -170,14 +169,14 @@ public class AiController {
             }
         }
 
-        // 12. Run deterministic Java validation
+        // Run deterministic validation before AI-assisted analysis.
         List<DataQualityChecker.Finding> javaFindings = checker.check(
                 datasetContent,
                 payloadSchema,
                 columnMatches
         );
 
-        // 13. Convert Java findings to the common response format
+        // Combine Java and AI findings into the final response.
         List<Map<String, Object>> allIssues = new ArrayList<>();
 
         for (DataQualityChecker.Finding finding : javaFindings) {
@@ -197,7 +196,7 @@ public class AiController {
             allIssues.add(item);
         }
 
-        // 14. Run AI-assisted semantic quality checks
+        // Run AI-assisted semantic quality checks
         boolean aiChecked = false;
 
         try {
@@ -216,7 +215,7 @@ public class AiController {
             // Keep Java findings even if the AI check fails.
         }
 
-        // 15. Build analysis response
+        //Build analysis response
         Map<String, Object> analysis = new LinkedHashMap<>();
 
         analysis.put(
@@ -229,7 +228,7 @@ public class AiController {
         analysis.put("aiChecked", aiChecked);
         analysis.put("findings", groupByCategory(allIssues));
 
-        // 16. Build final response
+        //Build final response
         Map<String, Object> response = new LinkedHashMap<>();
 
         response.put("datasetFilename", datasetFile.getOriginalFilename());
@@ -546,19 +545,16 @@ public class AiController {
         }
         return raw.substring(start, end + 1);
     }
+
     private JsonNode findMatchingDataset(JsonNode datasets, List<String> csvHeaders) {
 
         if (datasets == null || !datasets.isArray() || datasets.isEmpty()) {
             return null;
         }
 
-        // If the maDMP contains only one dataset, select it.
+        // If the maDMP contains only one dataset, select it directly.
         if (datasets.size() == 1) {
             return datasets.get(0);
-        }
-
-        if (!datasets.isArray() || datasets.isEmpty()) {
-            return null;
         }
 
         JsonNode bestDataset = null;
@@ -566,7 +562,9 @@ public class AiController {
 
         for (JsonNode dataset : datasets) {
 
-            String datasetText = dataset.toString().toLowerCase();
+            String normalizedDataset = dataset.toString()
+                    .toLowerCase()
+                    .replaceAll("[^a-z0-9]", "");
 
             int score = 0;
 
@@ -579,9 +577,6 @@ public class AiController {
                 if (normalizedHeader.length() < 3) {
                     continue;
                 }
-
-                String normalizedDataset = datasetText
-                        .replaceAll("[^a-z0-9]", "");
 
                 if (normalizedDataset.contains(normalizedHeader)) {
                     score++;
@@ -596,6 +591,7 @@ public class AiController {
 
         return bestDataset;
     }
+
     private JsonNode findPayloadSchema(JsonNode node) {
 
         if (node == null || node.isMissingNode() || node.isNull()) {

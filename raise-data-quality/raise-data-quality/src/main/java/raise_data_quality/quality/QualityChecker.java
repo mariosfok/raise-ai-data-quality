@@ -399,7 +399,6 @@ public class QualityChecker {
     }
 
     // ---------- uniqueness ----------
-
     private void checkDuplicates(List<Finding> out, String column, List<String> values) {
         Map<String, Integer> firstRow = new HashMap<>();
         for (int i = 0; i < values.size(); i++) {

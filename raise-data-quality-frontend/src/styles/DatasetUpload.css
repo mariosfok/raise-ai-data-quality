@@ -1218,7 +1218,7 @@
   .matching-header {
     display: none;
   }
-
+ 
   .matching-row > * {
     min-width: 0;
   }

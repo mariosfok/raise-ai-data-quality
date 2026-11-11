@@ -1,0 +1,138 @@
+.dataset-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.dataset-stat-card {
+  background: #fff;
+  border: 1px solid #e8edf4;
+  border-radius: 12px;
+  padding: 22px;
+}
+
+.dataset-stat-card span {
+  display: block;
+  color: #718096;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.dataset-stat-card strong {
+  font-size: 28px;
+  color: #17243b;
+}
+
+.dataset-toolbar {
+  display: flex;
+  gap: 12px;
+  margin: 22px 0;
+}
+
+.dataset-search,
+.dataset-filter {
+  padding: 11px 14px;
+  border: 1px solid #dce3ed;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  color: #263449;
+}
+
+.dataset-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.dataset-filter {
+  min-width: 200px;
+}
+
+.clear-history-button,
+.dataset-delete-button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.clear-history-button {
+  color: #dc5353;
+  font-size: 13px;
+}
+
+.dataset-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.dataset-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.dataset-table th {
+  padding: 14px 12px;
+  color: #718096;
+  font-weight: 600;
+  background: #f8fafc;
+  white-space: nowrap;
+}
+
+.dataset-table td {
+  padding: 16px 12px;
+  border-bottom: 1px solid #edf0f5;
+  color: #46546a;
+}
+
+.dataset-filename {
+  color: #17243b;
+  overflow-wrap: anywhere;
+}
+
+.dataset-status {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.status-completed {
+  background: #e7f7ed;
+  color: #21834a;
+}
+
+.status-failed {
+  background: #fdecec;
+  color: #c53d3d;
+}
+
+.dataset-delete-button {
+  color: #dc5353;
+  font-size: 12px;
+}
+
+.dataset-count {
+  margin-top: 16px;
+  color: #8290a3;
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .dataset-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .dataset-toolbar {
+    flex-direction: column;
+  }
+
+  .dataset-filter {
+    width: 100%;
+  }
+}

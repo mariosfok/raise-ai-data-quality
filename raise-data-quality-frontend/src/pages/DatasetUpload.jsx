@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import './DatasetUpload.css';
+import { useDatasets } from '../context/DatasetContext';
+import '../styles/DatasetUpload.css';
 
 const categoryLabels = {
   completeness: 'Completeness',
@@ -49,6 +50,8 @@ function FindingCard({ finding }) {
 }
 
 export default function DatasetUpload() {
+  const { addDataset } = useDatasets();
+
   const [file, setFile] = useState(null);
   const [pid, setPid] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -141,6 +144,17 @@ export default function DatasetUpload() {
       }
 
       setResult(data);
+
+      // Save successful upload in local history
+      addDataset({
+        filename: file.name,
+        uploadedAt: new Date().toISOString(),
+        analysisType: uploadMode,
+        status: 'completed',
+        totalIssues:
+          uploadMode === 'madmp' ? (data.analysis?.totalIssues ?? 0) : null,
+        schemaSource: uploadMode === 'madmp' ? data.schemaSource : data.source,
+      });
     } catch (err) {
       setError(
         err.message || 'Something went wrong while analyzing the dataset.',
@@ -149,6 +163,7 @@ export default function DatasetUpload() {
       setLoading(false);
     }
   }
+
   function handleDownloadMadmp() {
     if (!result?.madmp) {
       setError('The generated maDMP document is not available.');
@@ -174,6 +189,7 @@ export default function DatasetUpload() {
 
   const matches = result?.columnMatches?.columns || [];
   const matchedCount = matches.filter((match) => match.matched).length;
+
   const matchPercentage = matches.length
     ? Math.round((matchedCount / matches.length) * 100)
     : 0;
@@ -357,6 +373,7 @@ export default function DatasetUpload() {
                 <p>No metadata file is required.</p>
               </div>
             </div>
+
             <p className="info-text">
               The AI assistant will analyze your dataset and suggest metadata
               and validation rules for your review.
@@ -467,6 +484,7 @@ export default function DatasetUpload() {
                 <p>Summary of the dataset quality assessment.</p>
               </div>
             </div>
+
             <p className="analysis-summary">
               {result.analysis?.summary || 'No analysis summary available.'}
             </p>
@@ -538,6 +556,7 @@ export default function DatasetUpload() {
                     >
                       {items.length} {items.length === 1 ? 'issue' : 'issues'}
                     </span>
+
                     <span className="details-chevron">⌄</span>
                   </summary>
 
@@ -559,6 +578,7 @@ export default function DatasetUpload() {
           </section>
         </section>
       )}
+
       {result && uploadMode === 'ai' && (
         <section className="results-section">
           <div className="results-header">
@@ -617,6 +637,7 @@ export default function DatasetUpload() {
           {result.warnings?.length > 0 && (
             <div className="result-panel">
               <h3>Warnings</h3>
+
               {result.warnings.map((warning, index) => (
                 <p key={index}>{warning}</p>
               ))}
