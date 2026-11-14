@@ -2,14 +2,14 @@ package raise_data_quality.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import java.util.LinkedHashMap;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -314,107 +314,153 @@ public class AiService {
     // Row numbers are not asked for: Java finds the rows of the value itself.
 
     // Looks for semantic consistency and plausibility issues using AI.
-    public String assessDataQuality(String profileJson, String schemaJson) {
+    public String assessDataQuality(String profileJson, String metadataJson, String schemaJson) {
 
 
         String prompt = """
-    You are an AI-powered Data Quality Assessment system.
-
-    Your task is to analyze a CSV dataset using:
-    - A profile of its columns, computed over ALL rows.
-    - The maDMP payload schema describing the dataset.
-
-    COLUMN PROFILE:
-    %s
-
-    PAYLOAD SCHEMA:
-    %s
-
-    YOUR TASK:
-    Evaluate the dataset for:
-
-    1. SEMANTIC CONSISTENCY
-    Identify potential inconsistencies in values that may
-    represent the same real-world concept.
-
-    Examine:
-    - Different capitalization.
-    - Minor spelling mistakes.
-    - Missing or additional characters.
-    - Inconsistent naming conventions.
-    - Different representations of the same category.
-
-    2. PLAUSIBILITY
-    Identify values or patterns that appear unusual,
-    unrealistic or semantically unreasonable.
-
-    Consider:
-    - The meaning of each column.
-    - The dataset description and schema.
-    - The distribution and frequency of values.
-    - Relationships between values, when supported by the profile.
-    - Whether a value is unusual in its actual context.
-
-    3. COMPLETENESS
-    Identify missing or incomplete information,
-    particularly in fields expected to contain data.
-
-    4. VALIDITY
-    Identify values that appear incompatible with the
-    expected data types, formats or schema constraints.
-
-    5. UNIQUENESS
-    Identify potential duplicate identifiers or records.
-
-    EVIDENCE REQUIREMENTS:
-
-    - Every finding must be supported by evidence in the input.
-    - Never invent values, spelling mistakes or differences.
-    - For consistency findings, identify at least TWO
-      different values that may represent the same concept.
-    - Copy both values exactly as they appear in the profile.
-    - If two values are identical, they are not inconsistent.
-    - Different categories do not automatically indicate
-      a consistency problem.
-    - Do not assume that a rare value is incorrect.
-    - Do not assume that an unusual value is necessarily wrong.
-    - Explain why the evidence suggests a potential problem.
-    - If the profile does not provide enough evidence,
-      do not report the finding.
-    - Never invent row numbers.
-    - Do not automatically correct or modify the data.
-
-    IMPORTANT:
-    A possible anomaly is not necessarily an error.
-    Distinguish between confirmed violations and
-    potential issues that require human review.
-
-    Do not repeat the same underlying issue.
-    Prefer fewer well-supported findings over speculative ones.
-    If no problems are supported by the available evidence,
-    return an empty findings array.
-
-    OUTPUT REQUIREMENTS:
-
-    For every finding provide:
-    - dimension: consistency, plausibility, completeness,
-      validity or uniqueness.
-    - issue: a short descriptive title.
-    - column: exact original CSV column name.
-    - value: exact suspicious value, or null for a
-      dataset-level issue.
-    - explanation: explain the evidence and why it matters.
-      For consistency, explicitly mention the other value
-      being compared.
-    - severity: low, medium or high.
-
-    Return only the required structured JSON.
-    """.formatted(profileJson, schemaJson);
+                You are an AI-powered Data Quality Assessment system.
+                
+                Your task is to analyze the quality of a CSV dataset using:
+                - A profile of its columns, computed over the dataset.
+                - Dataset metadata, when available.
+                - The maDMP payload schema, when available.
+                
+                COLUMN PROFILE:
+                %s
+                
+                DATASET METADATA (may be empty):
+                %s
+                
+                OPTIONAL maDMP PAYLOAD SCHEMA (may be empty):
+                %s
+                
+                IMPORTANT CONTEXT RULES:
+                - The maDMP schema is optional. Do not assume a schema exists.
+                - When a schema is provided, use it as an additional source of expected structure and constraints.
+                - When no schema is provided, use metadata and the actual data profile to assess quality.
+                - Do not invent requirements, allowed values, units or ranges that are not supported by the metadata, schema or data evidence.
+                
+                YOUR TASK:
+                Evaluate the dataset for:
+                
+                1. SEMANTIC CONSISTENCY
+                Identify potential inconsistencies in values that may
+                represent the same real-world concept.
+                
+                Examine:
+                - Different capitalization.
+                - Minor spelling mistakes.
+                - Missing or additional characters.
+                - Inconsistent naming conventions.
+                - Different representations of the same category.
+                
+                2. PLAUSIBILITY
+                Identify values or patterns that appear unusual,
+                unrealistic or semantically unreasonable.
+                
+                Consider:
+                - The meaning of each column.
+                - The dataset description and schema.
+                - The distribution and frequency of values.
+                - Relationships between values, when supported by the profile.
+                - Whether a value is unusual in its actual context.
+                
+                3. COMPLETENESS
+                Identify missing or incomplete information,
+                particularly in fields expected to contain data.
+                
+                4. VALIDITY
+                Identify values that appear incompatible with the
+                expected data types, formats or schema constraints.
+                
+                5. UNIQUENESS
+                Identify potential duplicate identifiers or records.
+                
+                EVIDENCE REQUIREMENTS:
+                
+                - Every finding must be supported by evidence in the input.
+                - Never invent values, spelling mistakes or differences.
+                - For consistency findings, identify at least TWO
+                  different values that may represent the same concept.
+                - Copy both values exactly as they appear in the profile.
+                - If two values are identical, they are not inconsistent.
+                - Different categories do not automatically indicate
+                  a consistency problem.
+                - Do not assume that a rare value is incorrect.
+                - Do not assume that an unusual value is necessarily wrong.
+                - Explain why the evidence suggests a potential problem.
+                - If the profile does not provide enough evidence,
+                  do not report the finding.
+                - Never invent row numbers.
+                - Do not automatically correct or modify the data.
+                
+                IMPORTANT:
+                A possible anomaly is not necessarily an error.
+                Distinguish between confirmed violations and
+                potential issues that require human review.
+                
+                Do not repeat the same underlying issue.
+                Prefer fewer well-supported findings over speculative ones.
+                If no problems are supported by the available evidence,
+                return an empty findings array.
+                
+                OUTPUT REQUIREMENTS:
+                
+                For every finding provide:
+                - dimension: consistency, plausibility, completeness,
+                  validity or uniqueness.
+                - issue: a short descriptive title.
+                - column: exact original CSV column name.
+                - value: exact suspicious value, or null for a
+                  dataset-level issue.
+                - explanation: explain the evidence and why it matters.
+                  For consistency, explicitly mention the other value
+                  being compared.
+                - severity: low, medium or high.
+                
+                Return only the required structured JSON.
+                
+                
+                            STRICT DATA QUALITY RULES:
+                
+                            1. Use only the supplied CSV profile, metadata and payload schema.
+                               Never invent values, statistics, row counts or missing-value percentages.
+                
+                            2. Missing values:
+                               - Use the exact empty count and missing percentage from the CSV profile.
+                               - Never calculate or estimate missing counts from metadata alone.
+                               - If metadata contradicts the CSV profile, report the contradiction using
+                                 the exact supplied numbers.
+                               - If the profile does not provide enough evidence, do not report the issue.
+                
+                            3. Outliers and plausibility:
+                               - Do not classify a value as an outlier merely because it appears
+                                 multiple times or differs from another row.
+                               - If metadata or schema defines a numeric range, compare the value
+                                 against that range.
+                               - A value within the defined range must not be reported as a
+                                 range violation.
+                               - Do not invent expected ranges based on assumptions.
+                               - If there is insufficient evidence, do not report an issue.
+                
+                            4. Every finding must refer to an actual value in the supplied profile.
+                               Do not invent sample values.
+                
+                            5. Prefer fewer well-supported findings over speculative findings.
+                               Return an empty findings array when no reliable issue is identified.
+                
+                """.formatted(profileJson, metadataJson, schemaJson);
 
         Map<String, Object> finding = object(Map.of(
                 "dimension", Map.of(
                         "type", "string",
-                        "enum", List.of("consistency", "plausibility")
+                        "enum", List.of(
+                                "completeness",
+                                "validity",
+                                "uniqueness",
+                                "consistency",
+                                "plausibility"
+                        )
                 ),
                 "issue", STRING,
                 "column", STRING,

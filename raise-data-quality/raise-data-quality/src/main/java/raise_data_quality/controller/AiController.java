@@ -1,23 +1,22 @@
+
 package raise_data_quality.controller;
 
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.CSVParser;
-import org.apache.commons.csv.CSVRecord;
+import raise_data_quality.service.CsvProfilerService;
+import raise_data_quality.service.csv.CsvBatchReader;
+import raise_data_quality.service.csv.CsvInputSupplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 import raise_data_quality.service.AiService;
-import raise_data_quality.validation.DataQualityChecker;
+import raise_data_quality.service.validation.DataQualityChecker;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
-import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -25,8 +24,6 @@ import java.util.regex.Pattern;
 @RequestMapping("/api/ai")
 public class AiController {
 
-    // The categories of the answer, always in this order.
-    // The first four come from the Java checker, "plausibility" is added by the AI.
     private static final List<String> CATEGORIES =
             List.of("completeness", "validity", "uniqueness", "consistency", "plausibility");
 
@@ -34,149 +31,158 @@ public class AiController {
             Pattern.compile("[-+]?\\d+([.,]\\d+)?([eE][-+]?\\d+)?");
 
     private static final double MIN_CONFIDENCE = 0.5;
-
-    // If the AI points at a value that appears in more rows than this,
-    // it is reported once for the whole column instead of once per row.
     private static final int MAX_ROWS_PER_VALUE = 5;
 
-    private record Csv(List<String> header, List<List<String>> rows) {}
-
     private final AiService aiService;
+    private final CsvProfilerService csvProfilerService;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final DataQualityChecker checker;
 
-    public AiController(AiService aiService, DataQualityChecker checker) {
+    public AiController(
+            AiService aiService,
+            CsvProfilerService csvProfilerService,
+            DataQualityChecker checker
+    ) {
         this.aiService = aiService;
+        this.csvProfilerService = csvProfilerService;
         this.checker = checker;
     }
 
-    @PostMapping("/analyze")
+    @PostMapping(value = "/analyze", consumes = "multipart/form-data")
     public Map<String, Object> analyze(
             @RequestParam("dataset") MultipartFile datasetFile,
-            @RequestParam("madmp") MultipartFile madmpFile) throws Exception {
+            @RequestParam(value = "metadata", required = false) MultipartFile metadataFile,
+            @RequestParam(value = "madmp", required = false) MultipartFile madmpFile
+    ) throws Exception {
 
-        // 1. Check uploaded files
         if (datasetFile == null || datasetFile.isEmpty()) {
             throw new IllegalArgumentException("Dataset CSV file is required.");
         }
 
-        if (madmpFile == null || madmpFile.isEmpty()) {
-            throw new IllegalArgumentException("maDMP JSON file is required.");
+        CsvProfilerService.DatasetProfile datasetProfile;
+
+        try (CsvBatchReader reader =
+                     new CsvBatchReader(datasetFile.getInputStream())) {
+
+            datasetProfile = csvProfilerService.profileStreaming(
+                    datasetFile.getOriginalFilename(),
+                    reader,
+                    1000
+            );
         }
 
-        // 2. Read file contents
-        String datasetContent = new String(
-                datasetFile.getBytes(),
-                StandardCharsets.UTF_8
-        );
+        List<String> headers = datasetProfile.columns().stream()
+                .map(CsvProfilerService.ColumnProfile::name)
+                .toList();
 
-        String madmpContent = new String(
-                madmpFile.getBytes(),
-                StandardCharsets.UTF_8
-        );
-
-        // Parse the CSV and generate a profile for AI analysis.
-        Csv csv = readCsv(datasetContent);
-
-        if (csv.header().isEmpty()) {
+        if (headers.isEmpty()) {
             throw new IllegalArgumentException("CSV file has no columns.");
         }
 
-        // Load the maDMP and locate the dataset associated with the uploaded CSV.
-        List<Map<String, Object>> profile = profile(csv);
+        List<Map<String, Object>> profile = toAiProfile(datasetProfile);
         String profileJson = objectMapper.writeValueAsString(profile);
 
-        // Read maDMP
-        JsonNode madmpRoot = objectMapper.readTree(madmpContent);
-        JsonNode datasets = madmpRoot.path("dmp").path("dataset");
+        // Metadata is independent from the maDMP.
+        JsonNode uploadedMetadata = null;
 
-        if (!datasets.isArray() || datasets.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "No datasets found in the maDMP file."
-            );
+        if (metadataFile != null && !metadataFile.isEmpty()) {
+            uploadedMetadata = objectMapper.readTree(metadataFile.getBytes());
         }
 
-        // 6. Find the dataset that describes the CSV
-        JsonNode matchingDataset = findMatchingDataset(
-                datasets,
-                csv.header()
-        );
+        JsonNode madmpRoot = null;
+        JsonNode matchingDataset = null;
+        JsonNode payloadSchema = null;
 
-        if (matchingDataset == null) {
-            throw new IllegalArgumentException(
-                    "Could not identify a matching dataset in the maDMP."
-            );
-        }
+        if (madmpFile != null && !madmpFile.isEmpty()) {
 
-        // Use an existing payload schema or generate one if necessary.
-        JsonNode payloadSchema = findPayloadSchema(matchingDataset);
-        boolean generatedSchema = false;
+            madmpRoot = objectMapper.readTree(madmpFile.getBytes());
+            JsonNode datasets = madmpRoot.path("dmp").path("dataset");
 
-        if (payloadSchema == null || !isValidPayloadSchema(payloadSchema)) {
-
-            String datasetMetadataJson = objectMapper.writeValueAsString(
-                    extractDatasetMetadata(matchingDataset)
-            );
-
-            String generatedSchemaJson = aiService.generatePayloadSchema(
-                    profileJson,
-                    datasetMetadataJson
-            );
-
-            payloadSchema = objectMapper.readTree(generatedSchemaJson);
-
-            if (!isValidPayloadSchema(payloadSchema)) {
-                throw new IllegalStateException(
-                        "AI generated an invalid payload schema."
-                );
+            if (datasets.isArray() && !datasets.isEmpty()) {
+                matchingDataset = findMatchingDataset(datasets, headers);
             }
 
-            generatedSchema = true;
+            if (matchingDataset != null) {
+                payloadSchema = findPayloadSchema(matchingDataset);
+
+                if (!isValidPayloadSchema(payloadSchema)) {
+                    payloadSchema = null;
+                }
+            }
         }
 
-        // Match CSV columns to the corresponding schema fields.
-        String columnMatchesJson = aiService.describeColumns(
-                profileJson,
-                payloadSchema.toString()
-        );
+        // Build one metadata context for the AI.
+        Map<String, Object> metadataContext = new LinkedHashMap<>();
 
-        JsonNode rawMatches = objectMapper.readTree(
-                extractJson(columnMatchesJson)
-        );
+        if (uploadedMetadata != null) {
+            metadataContext.put("datasetMetadata", uploadedMetadata);
+        }
 
-        // Clean and validate column matches
-        // cleanMatches requires: raw matches, CSV headers, and schema
-        JsonNode columnMatches = cleanMatches(
-                rawMatches,
-                csv.header(),
-                payloadSchema
-        );
+        if (matchingDataset != null) {
+            metadataContext.put(
+                    "madmpDatasetMetadata",
+                    extractDatasetMetadata(matchingDataset)
+            );
+        }
 
-        // 11. Create CSV column -> schema field mapping
+        String metadataJson = objectMapper.writeValueAsString(metadataContext);
+
+        boolean hasSchema = payloadSchema != null;
+
+        JsonNode columnMatches;
+
+        if (hasSchema) {
+
+            String matchingResponse = aiService.describeColumns(
+                    profileJson,
+                    payloadSchema.toString()
+            );
+
+            JsonNode rawMatches =
+                    objectMapper.readTree(extractJson(matchingResponse));
+
+            columnMatches = cleanMatches(rawMatches, headers, payloadSchema);
+
+        } else {
+            columnMatches = unmatchedColumns(headers);
+        }
+
         Map<String, String> fieldByColumn = new LinkedHashMap<>();
-
         int matchedCount = 0;
 
         for (JsonNode match : columnMatches.path("columns")) {
 
             if (match.path("matched").asBoolean(false)) {
 
-                String column = match.path("column").asText();
-                String schemaField = match.path("schemaField").asText();
+                fieldByColumn.put(
+                        match.path("column").asText(),
+                        match.path("schemaField").asText()
+                );
 
-                fieldByColumn.put(column, schemaField);
                 matchedCount++;
             }
         }
 
-        // Run deterministic validation before AI-assisted analysis.
+        // Use an empty schema when no maDMP schema exists.
+        JsonNode schemaForJava;
+
+        if (hasSchema) {
+            schemaForJava = payloadSchema;
+        } else {
+
+            ObjectNode emptySchema = objectMapper.createObjectNode();
+            emptySchema.put("type", "object");
+            emptySchema.putObject("properties");
+
+            schemaForJava = emptySchema;
+        }
+
         List<DataQualityChecker.Finding> javaFindings = checker.check(
-                datasetContent,
-                payloadSchema,
+                datasetFile::getInputStream,
+                schemaForJava,
                 columnMatches
         );
 
-        // Combine Java and AI findings into the final response.
         List<Map<String, Object>> allIssues = new ArrayList<>();
 
         for (DataQualityChecker.Finding finding : javaFindings) {
@@ -196,148 +202,146 @@ public class AiController {
             allIssues.add(item);
         }
 
-        // Run AI-assisted semantic quality checks
         boolean aiChecked = false;
 
         try {
-            List<Map<String, Object>> aiFindings = aiIssues(
-                    csv,
-                    profile,
-                    fieldByColumn,
-                    payloadSchema,
-                    javaFindings
-            );
 
-            allIssues.addAll(aiFindings);
+            allIssues.addAll(aiIssues(
+                    datasetFile::getInputStream,
+                    headers,
+                    profile,
+                    metadataJson,
+                    fieldByColumn,
+                    schemaForJava,
+                    javaFindings
+            ));
+
             aiChecked = true;
 
         } catch (RuntimeException e) {
-            // Keep Java findings even if the AI check fails.
+            // Keep deterministic findings if the AI service is unavailable.
         }
 
-        //Build analysis response
+        List<Map<String, Object>> aggregatedIssues = aggregateIssues(allIssues);
+
         Map<String, Object> analysis = new LinkedHashMap<>();
 
         analysis.put(
                 "summary",
-                summary(matchedCount, csv.header().size(), allIssues.size())
+                summary(matchedCount, headers.size(), aggregatedIssues.size(), hasSchema)
         );
 
         analysis.put("matchedColumns", columnMatches.path("columns"));
-        analysis.put("totalIssues", allIssues.size());
+        analysis.put("totalIssues", aggregatedIssues.size());
+        analysis.put("totalOccurrences", allIssues.size());
         analysis.put("aiChecked", aiChecked);
-        analysis.put("findings", groupByCategory(allIssues));
+        analysis.put("metadataProvided", uploadedMetadata != null);
+        analysis.put("findings", groupByCategory(aggregatedIssues));
 
-        //Build final response
         Map<String, Object> response = new LinkedHashMap<>();
 
         response.put("datasetFilename", datasetFile.getOriginalFilename());
-        response.put(
-                "schemaSource",
-                generatedSchema ? "AI_GENERATED" : "MADMP"
-        );
+        response.put("schemaSource", hasSchema ? "MADMP" : "NONE");
         response.put("columnMatches", columnMatches);
         response.put("analysis", analysis);
 
         return response;
     }
 
+    // ---------- AI profile ----------
 
+    private List<Map<String, Object>> toAiProfile(
+            CsvProfilerService.DatasetProfile datasetProfile
+    ) {
 
-    // ---------- reading the CSV ----------
+        List<Map<String, Object>> result = new ArrayList<>();
 
-    private Csv readCsv(String content) throws IOException {
-        if (content.startsWith("﻿")) {
-            content = content.substring(1);
+        for (CsvProfilerService.ColumnProfile column : datasetProfile.columns()) {
+
+            Map<String, Object> item = new LinkedHashMap<>();
+
+            long numbers = column.typeCounts().getOrDefault("integer", 0L)
+                    + column.typeCounts().getOrDefault("decimal", 0L);
+
+            item.put("column", column.name());
+
+            // Total dataset rows, including malformed records.
+            item.put("rows", datasetProfile.rowCount());
+
+            // Rows used for this column's profiling.
+            item.put("validRows", column.totalRows());
+
+            item.put("malformedRows", datasetProfile.malformedRowCount());
+            item.put("malformedRowSamples", datasetProfile.malformedRowSamples());
+
+            item.put("empty", column.emptyCount());
+            item.put("distinct", column.distinctCount());
+            item.put("numbers", numbers);
+            item.put("examples", column.sampleValues());
+
+            item.put("inferredType", column.inferredType());
+            item.put("typeCounts", column.typeCounts());
+            item.put("min", column.minValue());
+            item.put("max", column.maxValue());
+            item.put("mean", column.meanValue());
+            item.put("valueCounts", column.valueCounts());
+            item.put("distinctCountExact", column.distinctCountExact());
+            item.put("valueCountsTruncated", column.valueCountsTruncated());
+            item.put("missingPercentage", column.missingPercentage());
+
+            result.add(item);
         }
-        try (CSVParser parser = CSVFormat.RFC4180.parse(new StringReader(content))) {
-            List<CSVRecord> records = parser.getRecords();
-            if (records.isEmpty()) {
-                return new Csv(List.of(), List.of());
-            }
 
-            List<String> header = new ArrayList<>();
-            for (String name : records.get(0).toList()) {
-                header.add(name.trim());
-            }
-
-            // every row gets exactly as many cells as the header
-            List<List<String>> rows = new ArrayList<>();
-            for (int r = 1; r < records.size(); r++) {
-                CSVRecord rec = records.get(r);
-                List<String> row = new ArrayList<>();
-                for (int c = 0; c < header.size(); c++) {
-                    row.add(c < rec.size() ? rec.get(c).trim() : "");
-                }
-                rows.add(row);
-            }
-            return new Csv(header, rows);
-        }
+        return result;
     }
 
-    // What the AI sees of every column. It is computed over ALL rows,
-    // so the AI does not judge the dataset by its first few rows only.
-    private List<Map<String, Object>> profile(Csv csv) {
-        List<Map<String, Object>> out = new ArrayList<>();
+    private JsonNode unmatchedColumns(List<String> headers) {
 
-        for (int c = 0; c < csv.header().size(); c++) {
-            Map<String, Integer> counts = new LinkedHashMap<>();
-            int empty = 0;
-            int numbers = 0;
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
+        ObjectNode result = objectMapper.createObjectNode();
+        ArrayNode columns = result.putArray("columns");
 
-            for (List<String> row : csv.rows()) {
-                String v = row.get(c);
-                if (v.isEmpty()) {
-                    empty++;
-                    continue;
-                }
-                counts.merge(v, 1, Integer::sum);
-                Double x = toNumber(v);
-                if (x != null) {
-                    numbers++;
-                    min = Math.min(min, x);
-                    max = Math.max(max, x);
-                }
-            }
+        for (String header : headers) {
 
-            Map<String, Object> column = new LinkedHashMap<>();
-            column.put("column", csv.header().get(c));
-            column.put("rows", csv.rows().size());
-            column.put("empty", empty);
-            column.put("distinct", counts.size());
-            column.put("numbers", numbers);
-            if (numbers > 0) {
-                column.put("min", min);
-                column.put("max", max);
-            }
-            column.put("examples", counts.keySet().stream().limit(5).toList());
-            if (counts.size() <= 10) {
-                column.put("valueCounts", counts);
-            }
-            out.add(column);
+            ObjectNode match = columns.addObject();
+
+            match.put("column", header);
+            match.put("role", "text");
+            match.putNull("schemaField");
+            match.put("confidence", 0.0);
+            match.put("matched", false);
         }
-        return out;
+
+        return result;
     }
+
+    // ---------- Helpers ----------
 
     private Double toNumber(String s) {
+
         if (!NUMBER.matcher(s).matches()) {
             return null;
         }
+
         return Double.parseDouble(s.replace(',', '.'));
     }
 
-    // ---------- column matching ----------
+    // ---------- Column matching ----------
 
-    // Builds a clean list: one entry per CSV column, in CSV order, with the same keys every time.
-    private JsonNode cleanMatches(JsonNode raw, List<String> header, JsonNode payloadSchema) {
+    private JsonNode cleanMatches(
+            JsonNode raw,
+            List<String> header,
+            JsonNode payloadSchema
+    ) {
+
         Set<String> usedFields = new HashSet<>();
         ArrayNode columns = objectMapper.createArrayNode();
 
         for (String name : header) {
+
             JsonNode suggestion = null;
+
             for (JsonNode m : raw.path("columns")) {
+
                 if (m.path("column").asText("").trim().equals(name)) {
                     suggestion = m;
                     break;
@@ -347,68 +351,184 @@ public class AiController {
             String role = "text";
             String field = "";
             double confidence = 0;
+
             if (suggestion != null) {
+
                 role = suggestion.path("role").asText("text");
+
                 if (suggestion.path("schemaField").isString()) {
                     field = suggestion.path("schemaField").asText("");
                 }
+
                 confidence = suggestion.path("confidence").asDouble(0);
             }
 
-            // a field has to exist in the schema, the AI has to be sure enough,
-            // and no other column may already use it
+            JsonNode property = payloadSchema.path("properties").path(field);
+
+            boolean identifierToMeasurement =
+                    "identifier".equals(role) && isMeasurementField(field, property);
+
+            boolean semanticallyCompatible =
+                    hasSemanticOverlap(name, field, property)
+                            || hasSemanticSynonym(name, field, property);
+
             boolean ok = !field.isBlank()
                     && payloadSchema.path("properties").has(field)
                     && confidence >= MIN_CONFIDENCE
+                    && !identifierToMeasurement
+                    && semanticallyCompatible
                     && usedFields.add(field);
 
             ObjectNode node = objectMapper.createObjectNode();
+
             node.put("column", name);
             node.put("role", role);
+
             if (ok) {
                 node.put("schemaField", field);
             } else {
                 node.putNull("schemaField");
             }
+
             node.put("confidence", Math.round(confidence * 100) / 100.0);
             node.put("matched", ok);
+
             columns.add(node);
         }
 
         ObjectNode result = objectMapper.createObjectNode();
         result.set("columns", columns);
+
         return result;
+    }
+
+    private boolean isMeasurementField(String field, JsonNode property) {
+
+        String normalized = (field + " "
+                + property.path("title").asText("") + " "
+                + property.path("description").asText(""))
+                .toLowerCase(Locale.ROOT);
+
+        return List.of(
+                "length", "width", "height", "weight",
+                "temperature", "distance", "duration",
+                "pressure", "speed", "age", "score"
+        ).stream().anyMatch(normalized::contains);
+    }
+
+    private boolean hasSemanticOverlap(
+            String csvColumn,
+            String schemaField,
+            JsonNode property
+    ) {
+
+        Set<String> csvWords = semanticWords(csvColumn);
+        Set<String> schemaWords = semanticWords(schemaField);
+
+        schemaWords.addAll(semanticWords(property.path("title").asText("")));
+        schemaWords.addAll(semanticWords(property.path("description").asText("")));
+
+        csvWords.retainAll(schemaWords);
+
+        return !csvWords.isEmpty();
+    }
+
+    private boolean hasSemanticSynonym(
+            String csvColumn,
+            String schemaField,
+            JsonNode property
+    ) {
+
+        Set<String> csvWords = semanticWords(csvColumn);
+        Set<String> schemaWords = semanticWords(schemaField);
+
+        schemaWords.addAll(semanticWords(property.path("title").asText("")));
+        schemaWords.addAll(semanticWords(property.path("description").asText("")));
+
+        Map<String, Set<String>> synonyms = Map.of(
+                "species", Set.of("variety", "kind", "type"),
+                "variety", Set.of("species", "kind", "type"),
+                "dob", Set.of("birth", "date"),
+                "zipcode", Set.of("postal", "code")
+        );
+
+        for (String word : csvWords) {
+
+            Set<String> related = synonyms.getOrDefault(word, Set.of());
+
+            for (String schemaWord : schemaWords) {
+
+                if (related.contains(schemaWord)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private Set<String> semanticWords(String value) {
+
+        if (value == null || value.isBlank()) {
+            return new HashSet<>();
+        }
+
+        String normalized = value.replaceAll("([a-z])([A-Z])", "$1 $2")
+                .toLowerCase(Locale.ROOT);
+
+        Set<String> words = new HashSet<>();
+
+        for (String word : normalized.replaceAll("[^a-z0-9]+", " ")
+                .trim().split("\\s+")) {
+
+            if (!word.isBlank()
+                    && !Set.of("cm", "mm", "km", "kg", "g", "m").contains(word)) {
+                words.add(word);
+            }
+        }
+
+        return words;
     }
 
     // ---------- AI quality check ----------
 
     private List<Map<String, Object>> aiIssues(
-            Csv csv,
+            CsvInputSupplier csvSupplier,
+            List<String> headers,
             List<Map<String, Object>> profile,
+            String metadataJson,
             Map<String, String> fieldByColumn,
             JsonNode payloadSchema,
-            List<DataQualityChecker.Finding> alreadyFound) {
+            List<DataQualityChecker.Finding> alreadyFound
+    ) throws IOException {
 
-        // The AI only gets the columns that belong to the maDMP, each with its rule.
-        // Columns like "Id" that are not in the schema are not its business.
         List<Map<String, Object>> forAi = new ArrayList<>();
+
         for (Map<String, Object> column : profile) {
+
             String field = fieldByColumn.get((String) column.get("column"));
-            if (field == null) {
-                continue;
-            }
+
             Map<String, Object> entry = new LinkedHashMap<>(column);
-            entry.put("schemaField", field);
-            entry.put("schemaRule", payloadSchema.path("properties").path(field));
+
+            if (field != null) {
+                entry.put("schemaField", field);
+                entry.put("schemaRule", payloadSchema.path("properties").path(field));
+            }
+
             forAi.add(entry);
         }
 
         String answer = aiService.assessDataQuality(
                 objectMapper.writeValueAsString(forAi),
-                payloadSchema.toString());
+                metadataJson,
+                payloadSchema.toString()
+        );
+
         JsonNode found = objectMapper.readTree(extractJson(answer)).path("findings");
 
-        // cells that the Java checker already reported
+        Map<String, Map<String, List<Integer>>> rowLookup =
+                rowsOfAll(csvSupplier, headers, found);
+
         Set<String> taken = new HashSet<>();
 
         for (DataQualityChecker.Finding finding : alreadyFound) {
@@ -416,71 +536,274 @@ public class AiController {
         }
 
         List<Map<String, Object>> out = new ArrayList<>();
+
+        if (!found.isArray()) {
+            return out;
+        }
+
         for (JsonNode f : found) {
+
             String column = f.path("column").asText("");
-            if (!fieldByColumn.containsKey(column)) {
+
+            if (!headers.contains(column)) {
                 continue;
             }
 
-            String value = f.path("value").isString() ? f.path("value").asText() : null;
+            String value = f.path("value").isString()
+                    ? f.path("value").asText()
+                    : null;
+
             if (value != null && value.isBlank()) {
                 value = null;
             }
 
             String dimension = f.path("dimension").asText("plausibility");
+
             if (!CATEGORIES.contains(dimension)) {
                 dimension = "plausibility";
             }
 
-            // The AI does not know row numbers, so Java finds the rows of the value.
-            List<Integer> rows = value == null ? List.of() : rowsOf(csv, column, value);
+            List<Integer> rows = value == null
+                    ? List.of()
+                    : rowLookup.getOrDefault(column, Map.of())
+                    .getOrDefault(value, List.of());
+
             if (value != null && rows.isEmpty()) {
-                continue;   // the value is not in the data, so the AI invented it
+                continue;
             }
+
             if (rows.isEmpty() || rows.size() > MAX_ROWS_PER_VALUE) {
-                rows = List.of(0);   // 0 = the whole column
+                rows = List.of(0);
             }
 
             for (int row : rows) {
+
                 if (row > 0 && !taken.add(row + "|" + column)) {
                     continue;
                 }
-                out.add(issue(dimension, row, column, value,
+
+                out.add(issue(
+                        dimension,
+                        row,
+                        column,
+                        value,
                         f.path("issue").asText(""),
                         f.path("explanation").asText(""),
                         f.path("severity").asText("medium"),
-                        "ai"));
+                        "ai"
+                ));
             }
         }
+
         return out;
     }
 
-    private List<Integer> rowsOf(Csv csv, String column, String value) {
-        int c = csv.header().indexOf(column);
-        List<Integer> rows = new ArrayList<>();
-        if (c < 0) {
-            return rows;
+    private Map<String, Map<String, List<Integer>>> rowsOfAll(
+            CsvInputSupplier csvSupplier,
+            List<String> headers,
+            JsonNode findings
+    ) throws IOException {
+
+        if (!findings.isArray() || findings.isEmpty()) {
+            return Map.of();
         }
-        Double wanted = toNumber(value);
-        for (int r = 0; r < csv.rows().size(); r++) {
-            String cell = csv.rows().get(r).get(c);
-            boolean same = cell.equals(value)
-                    || (wanted != null && wanted.equals(toNumber(cell)));
-            if (same) {
-                rows.add(r + 1);   // the first data row is row 1
+
+        Map<String, Map<String, Set<String>>> requested = new LinkedHashMap<>();
+
+        for (JsonNode finding : findings) {
+
+            String column = finding.path("column").asText("");
+
+            if (column.isBlank() || !headers.contains(column)) {
+                continue;
+            }
+
+            String value = finding.path("value").isString()
+                    ? finding.path("value").asText()
+                    : null;
+
+            if (value == null || value.isBlank()) {
+                continue;
+            }
+
+            requested
+                    .computeIfAbsent(column, key -> new LinkedHashMap<>())
+                    .computeIfAbsent(normalizeValue(value), key -> new LinkedHashSet<>())
+                    .add(value);
+        }
+
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, Integer> indexes = new LinkedHashMap<>();
+
+        for (String column : requested.keySet()) {
+            indexes.put(column, headers.indexOf(column));
+        }
+
+        Map<String, Map<String, List<Integer>>> result = new LinkedHashMap<>();
+
+        for (Map.Entry<String, Map<String, Set<String>>> columnEntry
+                : requested.entrySet()) {
+
+            Map<String, List<Integer>> values = new LinkedHashMap<>();
+
+            for (Set<String> originalValues : columnEntry.getValue().values()) {
+
+                for (String originalValue : originalValues) {
+                    values.put(originalValue, new ArrayList<>());
+                }
+            }
+
+            result.put(columnEntry.getKey(), values);
+        }
+
+        try (CsvBatchReader reader = new CsvBatchReader(csvSupplier.open())) {
+
+            List<CsvBatchReader.CsvRow> batch;
+
+            while (!(batch = reader.readBatch(1000)).isEmpty()) {
+
+                for (CsvBatchReader.CsvRow row : batch) {
+
+                    // Ignore malformed records.
+                    if (!row.consistent()) {
+                        continue;
+                    }
+
+                    List<String> rowValues = row.values();
+
+                    for (Map.Entry<String, Integer> columnEntry : indexes.entrySet()) {
+
+                        int columnIndex = columnEntry.getValue();
+
+                        if (columnIndex < 0 || columnIndex >= rowValues.size()) {
+                            continue;
+                        }
+
+                        String actualValue = rowValues.get(columnIndex);
+
+                        if (actualValue == null) {
+                            continue;
+                        }
+
+                        String normalizedValue = normalizeValue(actualValue);
+
+                        Set<String> matchingValues = requested
+                                .get(columnEntry.getKey())
+                                .get(normalizedValue);
+
+                        if (matchingValues == null) {
+                            continue;
+                        }
+
+                        Map<String, List<Integer>> columnResults =
+                                result.get(columnEntry.getKey());
+
+                        for (String requestedValue : matchingValues) {
+
+                            List<Integer> matchingRows =
+                                    columnResults.get(requestedValue);
+
+                            if (matchingRows.size() < MAX_ROWS_PER_VALUE + 1) {
+                                matchingRows.add(Math.toIntExact(row.rowNumber()));
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        return result;
+    }
+
+    private String normalizeValue(String value) {
+
+        String trimmed = value.trim();
+
+        Double number = toNumber(trimmed);
+
+        if (number != null && Double.isFinite(number)) {
+            return "NUMBER:" + number;
+        }
+
+        return "TEXT:" + trimmed;
+    }
+
+    // Kept for possible future single-value lookups.
+    private List<Integer> rowsOf(
+            CsvInputSupplier csvSupplier,
+            List<String> headers,
+            String column,
+            String value
+    ) throws IOException {
+
+        int columnIndex = headers.indexOf(column);
+
+        if (columnIndex < 0) {
+            return List.of();
+        }
+
+        List<Integer> rows = new ArrayList<>();
+        Double wanted = toNumber(value);
+
+        try (CsvBatchReader reader =
+                     new CsvBatchReader(csvSupplier.open())) {
+
+            List<CsvBatchReader.CsvRow> batch;
+
+            scan:
+            while (!(batch = reader.readBatch(1000)).isEmpty()) {
+
+                for (CsvBatchReader.CsvRow record : batch) {
+
+                    // Ignore malformed records.
+                    if (!record.consistent()) {
+                        continue;
+                    }
+
+                    if (columnIndex >= record.values().size()) {
+                        continue;
+                    }
+
+                    String cell = record.values()
+                            .get(columnIndex)
+                            .trim();
+
+                    boolean same = cell.equals(value)
+                            || (wanted != null && wanted.equals(toNumber(cell)));
+
+                    if (same) {
+
+                        rows.add(Math.toIntExact(record.rowNumber()));
+
+                        if (rows.size() > MAX_ROWS_PER_VALUE) {
+                            break scan;
+                        }
+                    }
+                }
+            }
+        }
+
         return rows;
     }
 
-    // ---------- building the answer ----------
+    // ---------- Building the answer ----------
 
-    // One problem as it appears in the answer. "row" is never null:
-    // 0 means the problem is about the whole column or the whole dataset.
-    private Map<String, Object> issue(String dimension, int row, String column, String value,
-                                      String issue, String explanation, String severity,
-                                      String source) {
+    private Map<String, Object> issue(
+            String dimension,
+            int row,
+            String column,
+            String value,
+            String issue,
+            String explanation,
+            String severity,
+            String source
+    ) {
+
         Map<String, Object> item = new LinkedHashMap<>();
+
         item.put("dimension", dimension);
         item.put("location", location(row, column));
         item.put("row", row);
@@ -490,69 +813,175 @@ public class AiController {
         item.put("explanation", explanation);
         item.put("severity", severity);
         item.put("source", source);
+
         return item;
     }
 
     private String location(int row, String column) {
+
         if (column == null) {
             return "whole dataset";
         }
+
         if (row <= 0) {
             return "column " + column + " (all rows)";
         }
+
         return "row " + row + ", column " + column;
     }
 
-    // completeness: [...], validity: [...], ... Every category is always present.
-    private Map<String, List<Map<String, Object>>> groupByCategory(List<Map<String, Object>> issues) {
+    private List<Map<String, Object>> aggregateIssues(
+            List<Map<String, Object>> issues
+    ) {
+
+        Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
+
+        for (Map<String, Object> issue : issues) {
+
+            String key = String.join("|",
+                    String.valueOf(issue.get("dimension")),
+                    String.valueOf(issue.get("column")),
+                    String.valueOf(issue.get("issue")),
+                    String.valueOf(issue.get("severity")));
+
+            Map<String, Object> aggregate = grouped.get(key);
+
+            if (aggregate == null) {
+
+                aggregate = new LinkedHashMap<>();
+
+                aggregate.put("dimension", issue.get("dimension"));
+                aggregate.put("column", issue.get("column"));
+
+                aggregate.put("location", issue.get("column") == null
+                        ? "whole dataset"
+                        : "column " + issue.get("column"));
+
+                aggregate.put("issue", issue.get("issue"));
+                aggregate.put("explanation", issue.get("explanation"));
+                aggregate.put("severity", issue.get("severity"));
+                aggregate.put("occurrences", 0);
+                aggregate.put("sampleValues", new LinkedHashSet<String>());
+                aggregate.put("sources", new LinkedHashSet<String>());
+
+                grouped.put(key, aggregate);
+            }
+
+            aggregate.put(
+                    "occurrences",
+                    (Integer) aggregate.get("occurrences") + 1
+            );
+
+            Object value = issue.get("value");
+
+            @SuppressWarnings("unchecked")
+            Set<String> sampleValues =
+                    (Set<String>) aggregate.get("sampleValues");
+
+            if (value != null && sampleValues.size() < 5) {
+                sampleValues.add(String.valueOf(value));
+            }
+
+            @SuppressWarnings("unchecked")
+            Set<String> sources =
+                    (Set<String>) aggregate.get("sources");
+
+            sources.add(String.valueOf(issue.get("source")));
+        }
+
+        List<Map<String, Object>> result = new ArrayList<>();
+
+        for (Map<String, Object> aggregate : grouped.values()) {
+
+            @SuppressWarnings("unchecked")
+            Set<String> sampleValues =
+                    (Set<String>) aggregate.remove("sampleValues");
+
+            aggregate.put("sampleValues", List.copyOf(sampleValues));
+
+            @SuppressWarnings("unchecked")
+            Set<String> sources =
+                    (Set<String>) aggregate.remove("sources");
+
+            aggregate.put("sources", List.copyOf(sources));
+
+            result.add(aggregate);
+        }
+
+        return result;
+    }
+
+    private Map<String, List<Map<String, Object>>> groupByCategory(
+            List<Map<String, Object>> issues
+    ) {
+
         Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
+
         for (String category : CATEGORIES) {
             grouped.put(category, new ArrayList<>());
         }
 
         for (Map<String, Object> item : issues) {
+
             String category = (String) item.get("dimension");
 
-            // the category is the key, so it is not repeated inside every item
             Map<String, Object> copy = new LinkedHashMap<>(item);
             copy.remove("dimension");
+
             grouped.computeIfAbsent(category, k -> new ArrayList<>()).add(copy);
         }
 
-        Comparator<Map<String, Object>> byPlace = Comparator
-                .comparingInt((Map<String, Object> m) -> (Integer) m.get("row"))
-                .thenComparing(m -> String.valueOf(m.get("column")));
-        grouped.values().forEach(list -> list.sort(byPlace));
+        Comparator<Map<String, Object>> byColumn =
+                Comparator.comparing(m -> String.valueOf(m.get("column")));
+
+        grouped.values().forEach(list -> list.sort(byColumn));
+
         return grouped;
     }
 
-    private String summary(int matched, int columns, int issues) {
-        if (matched == 0) {
-            return "No CSV columns could be matched to the maDMP schema, so no validation was performed.";
-        }
-        String matching = matched + " of " + columns + " columns matched to the maDMP. ";
+    private String summary(
+            int matched,
+            int columns,
+            int issues,
+            boolean hasSchema
+    ) {
+
+        String matching = hasSchema
+                ? matched + " of " + columns + " columns matched to the maDMP. "
+                : "No maDMP schema was supplied; general data quality analysis was performed. ";
+
         if (issues == 0) {
             return matching + "No data quality issues found.";
         }
+
         return matching + issues + " data quality issue(s) found.";
     }
 
     private String extractJson(String raw) {
+
         int start = raw.indexOf('{');
         int end = raw.lastIndexOf('}');
+
         if (start == -1 || end == -1 || end < start) {
-            throw new IllegalStateException("The AI response did not contain valid JSON.");
+            throw new IllegalStateException(
+                    "The AI response did not contain valid JSON."
+            );
         }
+
         return raw.substring(start, end + 1);
     }
 
-    private JsonNode findMatchingDataset(JsonNode datasets, List<String> csvHeaders) {
+    // ---------- maDMP helpers ----------
+
+    private JsonNode findMatchingDataset(
+            JsonNode datasets,
+            List<String> csvHeaders
+    ) {
 
         if (datasets == null || !datasets.isArray() || datasets.isEmpty()) {
             return null;
         }
 
-        // If the maDMP contains only one dataset, select it directly.
         if (datasets.size() == 1) {
             return datasets.get(0);
         }
@@ -631,7 +1060,6 @@ public class AiController {
         return null;
     }
 
-
     private boolean isValidPayloadSchema(JsonNode schema) {
 
         if (schema == null || !schema.isObject()) {
@@ -672,6 +1100,7 @@ public class AiController {
 
         return true;
     }
+
     private Map<String, Object> extractDatasetMetadata(JsonNode dataset) {
 
         Map<String, Object> metadata = new LinkedHashMap<>();
@@ -683,15 +1112,24 @@ public class AiController {
         return metadata;
     }
 
+    // ---------- Exception handlers ----------
+
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
+    public ResponseEntity<Map<String, String>> badRequest(
+            IllegalArgumentException e
+    ) {
+
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", e.getMessage()));
     }
 
     @ExceptionHandler({IllegalStateException.class, RestClientException.class})
     public ResponseEntity<Map<String, String>> aiError(Exception e) {
+
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .body(Map.of("error", "The AI server failed or is not reachable: " + e.getMessage()));
+                .body(Map.of(
+                        "error",
+                        "The AI server failed or is not reachable: " + e.getMessage()
+                ));
     }
 }
