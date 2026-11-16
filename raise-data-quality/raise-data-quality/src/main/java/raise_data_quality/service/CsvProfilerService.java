@@ -190,7 +190,7 @@ public class CsvProfilerService {
         );
     }
 
-    private static class ColumnAccumulator {
+    public static class ColumnAccumulator{
 
         private final String name;
 
@@ -217,11 +217,11 @@ public class CsvProfilerService {
         private long numericCount;
         private boolean numericSumOverflow;
 
-        private ColumnAccumulator(String name) {
+        public ColumnAccumulator(String name) {
             this.name = name;
         }
 
-        private void add(String value) {
+        public void add(String value) {
 
             if (value == null || value.isBlank()) {
                 emptyCount++;
@@ -411,5 +411,20 @@ public class CsvProfilerService {
         } catch (DateTimeParseException ignored) {
             return false;
         }
+    }
+    public ColumnAccumulator newAccumulator(String name) {
+        return new ColumnAccumulator(name);
+    }
+
+    public DatasetProfile buildProfileFromAccumulators(
+            String filename,
+            long totalRows,
+            long validRows,
+            int columnCount,
+            List<ColumnAccumulator> accumulators,
+            long malformedRowCount,
+            List<Long> malformedRowSamples
+    ) {
+        return buildProfile(filename, totalRows, validRows, columnCount, accumulators, malformedRowCount, malformedRowSamples);
     }
 }

@@ -16,6 +16,10 @@ import java.util.List;
 
 public class CsvBatchReader implements AutoCloseable {
 
+    // Findings are located by batch number, so every component that reports a batch
+    // must read with the same size.
+    public static final int DEFAULT_BATCH_SIZE = 1000;
+
     private final Reader reader;
     private final CSVParser parser;
     private final Iterator<CSVRecord> iterator;
