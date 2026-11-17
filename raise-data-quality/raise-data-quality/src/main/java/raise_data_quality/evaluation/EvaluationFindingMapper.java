@@ -2,6 +2,7 @@
 package raise_data_quality.evaluation;
 
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +16,12 @@ public class EvaluationFindingMapper {
     private static final Set<String> EVALUATED_DIMENSIONS =
             Set.of("consistency", "plausibility");
 
+    private final ObjectMapper objectMapper;
+
+    public EvaluationFindingMapper(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
     public Set<GroundTruth.FindingIdentifier> extractAiFindings(
             Map<String, Object> response,
             int totalRows,
@@ -26,8 +33,8 @@ public class EvaluationFindingMapper {
             );
         }
 
-        // The actual response contains "findings" directly.
-        Map<?, ?> groupedFindings = asMap(response.get("findings"));
+        Map<?, ?> groupedFindings =
+                asMap(response.get("findings"));
 
         Set<GroundTruth.FindingIdentifier> results =
                 new LinkedHashSet<>();
@@ -51,12 +58,14 @@ public class EvaluationFindingMapper {
 
             for (Object item : findings) {
 
-                if (!(item instanceof Map<?, ?> finding)) {
+                Map<?, ?> finding = asMap(item);
+
+                if (finding.isEmpty()) {
                     continue;
                 }
 
-                // Evaluate AI findings only.
-                if (!"ai".equals(finding.get("checkType"))) {
+                if (!"ai".equals(
+                        String.valueOf(finding.get("checkType")))) {
                     continue;
                 }
 
@@ -67,7 +76,6 @@ public class EvaluationFindingMapper {
                     continue;
                 }
 
-                // The actual response provides batch numbers directly.
                 if (!(finding.get("batches") instanceof List<?> batches)) {
                     continue;
                 }
@@ -99,10 +107,15 @@ public class EvaluationFindingMapper {
     }
 
     private Map<?, ?> asMap(Object value) {
+
         if (value instanceof Map<?, ?> map) {
             return map;
         }
 
-        return Map.of();
+        if (value == null) {
+            return Map.of();
+        }
+
+        return objectMapper.convertValue(value, Map.class);
     }
 }
