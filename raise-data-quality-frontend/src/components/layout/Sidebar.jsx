@@ -1,40 +1,11 @@
 import { NavLink } from 'react-router-dom';
 
 const navigation = [
-  {
-    name: 'Dashboard',
-    path: '/',
-    icon: '⌂',
-    end: true,
-  },
-  {
-    name: 'Datasets',
-    path: '/datasets',
-    icon: '▤',
-    end: true,
-  },
-
-  {
-    name: 'Upload Dataset',
-    path: '/datasets/upload',
-    icon: '↑',
-    end: true,
-  },
-  {
-    name: 'Metadata Discovery',
-    path: '/metadata',
-    icon: '⌕',
-  },
-  {
-    name: 'Quality Analysis',
-    path: '/quality',
-    icon: '◈',
-  },
-  {
-    name: 'Reports',
-    path: '/reports',
-    icon: '▧',
-  },
+  { name: 'Dashboard', path: '/', icon: '⌂', end: true },
+  { name: 'Datasets', path: '/datasets', icon: '▤', end: true },
+  { name: 'Upload Dataset', path: '/datasets/upload', icon: '↑', end: true },
+  { name: 'Quality Analysis', path: '/quality', icon: '✓' },
+  { name: 'Reports', path: '/reports', icon: '☰' },
 ];
 
 export default function Sidebar() {
@@ -42,7 +13,6 @@ export default function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar-brand">
         <div className="brand-icon">R</div>
-
         <div>
           <h2>RAISE</h2>
           <span>Data Quality Assistant</span>
@@ -50,7 +20,6 @@ export default function Sidebar() {
       </div>
 
       <div className="sidebar-section-label">WORKSPACE</div>
-
       <nav className="sidebar-nav">
         {navigation.map((item) => (
           <NavLink
@@ -67,7 +36,6 @@ export default function Sidebar() {
 
       <div className="sidebar-footer">
         <div className="user-avatar">U</div>
-
         <div>
           <strong>Researcher</strong>
           <span>Workspace</span>
