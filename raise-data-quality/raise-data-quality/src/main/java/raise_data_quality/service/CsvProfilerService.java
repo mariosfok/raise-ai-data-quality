@@ -28,6 +28,10 @@ public class CsvProfilerService {
             Double minValue,
             Double maxValue,
             Double meanValue,
+            Double standardDeviation,
+            Double q1,
+            Double median,
+            Double q3,
             Map<String, Long> valueCounts,
             boolean distinctCountExact,
             boolean valueCountsTruncated,
@@ -43,6 +47,7 @@ public class CsvProfilerService {
             List<Long> malformedRowSamples
     ) {}
 
+
     // Non-streaming profiling.
 
     public DatasetProfile profile(String filename, CsvTable table) {
@@ -55,7 +60,7 @@ public class CsvProfilerService {
 
         long totalRows = 0;
 
-        for (int rowIndex = 0; rowIndex < table.rows().size(); rowIndex++) {
+        for (List<String> row : table.rows()) {
 
             totalRows++;
 
@@ -63,10 +68,8 @@ public class CsvProfilerService {
                  columnIndex < accumulators.size();
                  columnIndex++) {
 
-                List<String> columnValues = table.column(columnIndex);
-
-                String value = rowIndex < columnValues.size()
-                        ? columnValues.get(rowIndex)
+                String value = columnIndex < row.size()
+                        ? row.get(columnIndex)
                         : "";
 
                 accumulators.get(columnIndex).add(value);
@@ -83,6 +86,7 @@ public class CsvProfilerService {
                 List.of()
         );
     }
+
 
     // Streaming profiling.
 
@@ -164,6 +168,9 @@ public class CsvProfilerService {
         );
     }
 
+
+    // Build dataset profile.
+
     private DatasetProfile buildProfile(
             String filename,
             long totalRows,
@@ -190,7 +197,10 @@ public class CsvProfilerService {
         );
     }
 
-    public static class ColumnAccumulator{
+
+    // Accumulates statistics for one column.
+
+    public static class ColumnAccumulator {
 
         private final String name;
 
@@ -213,13 +223,27 @@ public class CsvProfilerService {
         private Double minValue;
         private Double maxValue;
 
-        private double numericSum;
+        // Welford's online algorithm.
         private long numericCount;
-        private boolean numericSumOverflow;
+        private double numericMean;
+        private double numericM2;
+        private boolean numericStatsOverflow;
+
+        // P² quantile estimators.
+        private final P2QuantileEstimator q1Estimator =
+                new P2QuantileEstimator(0.25);
+
+        private final P2QuantileEstimator medianEstimator =
+                new P2QuantileEstimator(0.50);
+
+        private final P2QuantileEstimator q3Estimator =
+                new P2QuantileEstimator(0.75);
+
 
         public ColumnAccumulator(String name) {
             this.name = name;
         }
+
 
         public void add(String value) {
 
@@ -253,13 +277,25 @@ public class CsvProfilerService {
                     decimalCount++;
                 }
 
+                // Update statistics using Welford's algorithm.
                 numericCount++;
 
-                numericSum += number;
+                double delta = number - numericMean;
+                numericMean += delta / numericCount;
 
-                if (!Double.isFinite(numericSum)) {
-                    numericSumOverflow = true;
+                double delta2 = number - numericMean;
+                numericM2 += delta * delta2;
+
+                if (!Double.isFinite(numericMean)
+                        || !Double.isFinite(numericM2)) {
+
+                    numericStatsOverflow = true;
                 }
+
+                // Update quantile estimators.
+                q1Estimator.add(number);
+                medianEstimator.add(number);
+                q3Estimator.add(number);
 
                 minValue = minValue == null
                         ? number
@@ -299,6 +335,9 @@ public class CsvProfilerService {
             }
         }
 
+
+        // Build the final column profile.
+
         private ColumnProfile toProfile(long totalRows) {
 
             long nonEmptyCount = totalRows - emptyCount;
@@ -325,9 +364,25 @@ public class CsvProfilerService {
                     .toList();
 
             Double meanValue =
-                    numericCount == 0 || numericSumOverflow
+                    numericCount == 0 || numericStatsOverflow
                             ? null
-                            : numericSum / numericCount;
+                            : numericMean;
+
+            // Sample standard deviation (n - 1).
+            Double standardDeviation =
+                    numericCount < 2 || numericStatsOverflow
+                            ? null
+                            : Math.sqrt(
+                            Math.max(
+                                    0.0,
+                                    numericM2 / (numericCount - 1)
+                            )
+                    );
+
+            // Quantile estimates.
+            Double q1 = q1Estimator.getValue();
+            Double median = medianEstimator.getValue();
+            Double q3 = q3Estimator.getValue();
 
             double missingPercentage =
                     totalRows == 0
@@ -345,6 +400,10 @@ public class CsvProfilerService {
                     minValue,
                     maxValue,
                     meanValue,
+                    standardDeviation,
+                    q1,
+                    median,
+                    q3,
                     Collections.unmodifiableMap(
                             new LinkedHashMap<>(valueCounts)
                     ),
@@ -354,6 +413,219 @@ public class CsvProfilerService {
             );
         }
     }
+
+
+    // P² online quantile estimator.
+    // Uses a fixed number of markers instead of storing
+    // every numeric value in memory.
+
+    private static class P2QuantileEstimator {
+
+        private final double probability;
+
+        private final List<Double> initialValues = new ArrayList<>();
+
+        private final double[] heights = new double[5];
+        private final double[] positions = new double[5];
+        private final double[] desiredPositions = new double[5];
+        private final double[] increments = new double[5];
+
+        private long count;
+
+
+        public P2QuantileEstimator(double probability) {
+
+            if (probability <= 0 || probability >= 1) {
+                throw new IllegalArgumentException(
+                        "Probability must be between 0 and 1"
+                );
+            }
+
+            this.probability = probability;
+
+            increments[0] = 0;
+            increments[1] = probability / 2;
+            increments[2] = probability;
+            increments[3] = (1 + probability) / 2;
+            increments[4] = 1;
+        }
+
+
+        public void add(double value) {
+
+            count++;
+
+            // Collect the first five values.
+            if (initialValues.size() < 5) {
+
+                initialValues.add(value);
+
+                if (initialValues.size() == 5) {
+                    initialize();
+                }
+
+                return;
+            }
+
+            int k;
+
+            if (value < heights[0]) {
+
+                heights[0] = value;
+                k = 0;
+
+            } else if (value >= heights[4]) {
+
+                heights[4] = value;
+                k = 3;
+
+            } else {
+
+                k = 0;
+
+                while (k < 3 && value >= heights[k + 1]) {
+                    k++;
+                }
+            }
+
+            // Update actual marker positions.
+            for (int i = k + 1; i < 5; i++) {
+                positions[i]++;
+            }
+
+            // Update desired marker positions.
+            for (int i = 0; i < 5; i++) {
+                desiredPositions[i] += increments[i];
+            }
+
+            // Adjust the internal markers.
+            for (int i = 1; i <= 3; i++) {
+
+                double difference =
+                        desiredPositions[i] - positions[i];
+
+                int direction = difference >= 1 ? 1 : -1;
+
+                boolean canMove =
+                        (difference >= 1
+                                && positions[i + 1] - positions[i] > 1)
+                                ||
+                                (difference <= -1
+                                        && positions[i - 1] - positions[i] < -1);
+
+                if (!canMove) {
+                    continue;
+                }
+
+                double newHeight =
+                        parabolicEstimate(i, direction);
+
+                if (newHeight > heights[i - 1]
+                        && newHeight < heights[i + 1]) {
+
+                    heights[i] = newHeight;
+
+                } else {
+
+                    heights[i] = linearEstimate(i, direction);
+                }
+
+                positions[i] += direction;
+            }
+        }
+
+
+        // Initialize the five markers.
+
+        private void initialize() {
+
+            initialValues.sort(Double::compareTo);
+
+            for (int i = 0; i < 5; i++) {
+
+                heights[i] = initialValues.get(i);
+                positions[i] = i + 1;
+            }
+
+            desiredPositions[0] = 1;
+            desiredPositions[1] = 1 + 2 * probability;
+            desiredPositions[2] = 1 + 4 * probability;
+            desiredPositions[3] = 3 + 2 * probability;
+            desiredPositions[4] = 5;
+        }
+
+
+        // Parabolic marker adjustment.
+
+        private double parabolicEstimate(int i, int direction) {
+
+            double previous = positions[i] - positions[i - 1];
+            double next = positions[i + 1] - positions[i];
+
+            return heights[i] + direction
+                    / (previous + next)
+                    * (
+                    (previous + direction)
+                            * (heights[i + 1] - heights[i]) / next
+                            +
+                            (next - direction)
+                                    * (heights[i] - heights[i - 1]) / previous
+            );
+        }
+
+
+        // Linear marker adjustment.
+
+        private double linearEstimate(int i, int direction) {
+
+            return heights[i] + direction
+                    * (heights[i + direction] - heights[i])
+                    / (positions[i + direction] - positions[i]);
+        }
+
+
+        // Return the estimated quantile.
+
+        public Double getValue() {
+
+            if (count == 0) {
+                return null;
+            }
+
+            // For fewer than five values, calculate
+            // the percentile using linear interpolation.
+            if (count < 5) {
+
+                List<Double> sorted =
+                        new ArrayList<>(initialValues);
+
+                sorted.sort(Double::compareTo);
+
+                double index =
+                        probability * (sorted.size() - 1);
+
+                int lower = (int) Math.floor(index);
+                int upper = (int) Math.ceil(index);
+
+                if (lower == upper) {
+                    return sorted.get(lower);
+                }
+
+                double fraction = index - lower;
+
+                return sorted.get(lower)
+                        + fraction
+                        * (sorted.get(upper) - sorted.get(lower));
+            }
+
+            // P² estimates the requested percentile
+            // using the central marker.
+            return heights[2];
+        }
+    }
+
+
+    // Infer column data type.
 
     private static String inferType(
             long total,
@@ -387,6 +659,9 @@ public class CsvProfilerService {
         return "mixed";
     }
 
+
+    // Check whether a value represents a date.
+
     private static boolean isDate(String value) {
 
         try {
@@ -412,9 +687,14 @@ public class CsvProfilerService {
             return false;
         }
     }
+
+
+    // Methods used by external profiling flows.
+
     public ColumnAccumulator newAccumulator(String name) {
         return new ColumnAccumulator(name);
     }
+
 
     public DatasetProfile buildProfileFromAccumulators(
             String filename,
@@ -425,6 +705,15 @@ public class CsvProfilerService {
             long malformedRowCount,
             List<Long> malformedRowSamples
     ) {
-        return buildProfile(filename, totalRows, validRows, columnCount, accumulators, malformedRowCount, malformedRowSamples);
+
+        return buildProfile(
+                filename,
+                totalRows,
+                validRows,
+                columnCount,
+                accumulators,
+                malformedRowCount,
+                malformedRowSamples
+        );
     }
 }
