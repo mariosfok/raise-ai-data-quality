@@ -1,9 +1,7 @@
+
 package raise_data_quality.service.analyst;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
-import raise_data_quality.service.AiService;
 import raise_data_quality.service.analyst.model.AnalystSession;
 import raise_data_quality.service.analyst.model.ChatMessage;
 
@@ -12,15 +10,10 @@ import java.util.List;
 @Service
 public class AnalystChatService {
 
-    private final AiService aiService;
-    private final ObjectMapper objectMapper;
+    private final PythonAgentClient pythonAgentClient;
 
-    public AnalystChatService(
-            AiService aiService,
-            ObjectMapper objectMapper
-    ) {
-        this.aiService = aiService;
-        this.objectMapper = objectMapper;
+    public AnalystChatService(PythonAgentClient pythonAgentClient) {
+        this.pythonAgentClient = pythonAgentClient;
     }
 
     public String ask(
@@ -33,40 +26,24 @@ public class AnalystChatService {
             );
         }
 
-        try {
-            String profileJson = objectMapper.writeValueAsString(
-                    session.getProfile()
-            );
+        List<ChatMessage> previousMessages =
+                session.getHistory();
 
-            List<ChatMessage> previousMessages =
-                    session.getHistory();
+        String answer = pythonAgentClient.ask(
+                question,
+                session.getProfile(),
+                previousMessages
+        );
 
-            String historyJson = objectMapper.writeValueAsString(
-                    previousMessages
-            );
+        // Store the conversation only after receiving an answer.
+        session.addMessage(
+                new ChatMessage("user", question)
+        );
 
-            String answer = aiService.analyzeDatasetQuestion(
-                    profileJson,
-                    historyJson,
-                    question
-            );
+        session.addMessage(
+                new ChatMessage("assistant", answer)
+        );
 
-            // Store the conversation only after receiving an answer.
-            session.addMessage(
-                    new ChatMessage("user", question)
-            );
-
-            session.addMessage(
-                    new ChatMessage("assistant", answer)
-            );
-
-            return answer;
-
-        } catch (JacksonException e) {
-            throw new IllegalStateException(
-                    "Could not prepare dataset information for AI analysis.",
-                    e
-            );
-        }
+        return answer;
     }
 }
