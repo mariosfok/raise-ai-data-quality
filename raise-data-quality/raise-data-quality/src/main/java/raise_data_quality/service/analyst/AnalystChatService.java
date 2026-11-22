@@ -16,34 +16,27 @@ public class AnalystChatService {
         this.pythonAgentClient = pythonAgentClient;
     }
 
-    public String ask(
-            AnalystSession session,
-            String question
-    ) {
+    public String ask(AnalystSession session, String question) {
+
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException(
                     "Question cannot be empty."
             );
         }
 
-        List<ChatMessage> previousMessages =
-                session.getHistory();
+        List<ChatMessage> previousMessages = session.getHistory();
 
         String answer = pythonAgentClient.ask(
+                session.getSessionId(),
                 question,
                 session.getProfile(),
                 previousMessages
         );
 
-        // Store the conversation only after receiving an answer.
-        session.addMessage(
-                new ChatMessage("user", question)
-        );
-
-        session.addMessage(
-                new ChatMessage("assistant", answer)
-        );
+        session.addMessage(new ChatMessage("user", question));
+        session.addMessage(new ChatMessage("assistant", answer));
 
         return answer;
     }
+
 }

@@ -2,12 +2,14 @@
 package raise_data_quality.service.analyst;
 
 import org.springframework.beans.factory.annotation.Value;
-import java.nio.charset.StandardCharsets;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+
+import raise_data_quality.quality.CsvTable;
 import raise_data_quality.service.CsvProfilerService;
 import raise_data_quality.service.analyst.model.ChatMessage;
 
@@ -31,11 +33,69 @@ public class PythonAgentClient {
         this.objectMapper = objectMapper;
     }
 
+    // --------------------------------------------------
+    // DATASET UPLOAD
+    // --------------------------------------------------
+
+    public void uploadDataset(
+            String sessionId,
+            String filename,
+            CsvTable dataset
+    ) {
+
+        AgentDatasetRequest request = new AgentDatasetRequest(
+                sessionId,
+                filename,
+                dataset.header(),
+                dataset.rows()
+        );
+
+        try {
+            String jsonBody = objectMapper.writeValueAsString(request);
+
+            AgentDatasetResponse response = restClient.post()
+                    .uri("/datasets")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(jsonBody)
+                    .retrieve()
+                    .body(AgentDatasetResponse.class);
+
+            if (response == null || response.session_id() == null) {
+                throw new IllegalStateException(
+                        "Python AI Agent returned an empty dataset response."
+                );
+            }
+
+        } catch (JacksonException error) {
+            throw new IllegalStateException(
+                    "Could not convert dataset to JSON.",
+                    error
+            );
+        }
+    }
+
+    // --------------------------------------------------
+    // DATASET DELETION
+    // --------------------------------------------------
+
+    public void deleteDataset(String sessionId) {
+
+        restClient.delete()
+                .uri("/datasets/{sessionId}", sessionId)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    // --------------------------------------------------
+    // CHAT
+    // --------------------------------------------------
+
     public String ask(
+            String sessionId,
             String question,
             CsvProfilerService.DatasetProfile profile,
             List<ChatMessage> history
-    ) {
+    ){
 
         List<AgentMessage> messages = history.stream()
                 .map(message -> new AgentMessage(
@@ -45,16 +105,15 @@ public class PythonAgentClient {
                 .toList();
 
         AgentChatRequest request = new AgentChatRequest(
+                sessionId,
                 question,
                 profile,
                 messages
         );
 
         try {
-            // Convert the Java object into JSON explicitly.
             String jsonBody = objectMapper.writeValueAsString(request);
-            
-            // Send the JSON to the Python FastAPI service.
+
             AgentChatResponse response = restClient.post()
                     .uri("/chat")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -78,7 +137,27 @@ public class PythonAgentClient {
         }
     }
 
+    // --------------------------------------------------
+    // REQUEST / RESPONSE MODELS
+    // --------------------------------------------------
+
+    private record AgentDatasetRequest(
+            String session_id,
+            String filename,
+            List<String> columns,
+            List<List<String>> rows
+    ) {}
+
+    private record AgentDatasetResponse(
+            String message,
+            String session_id,
+            String filename,
+            int row_count,
+            int column_count
+    ) {}
+
     private record AgentChatRequest(
+            String session_id,
             String question,
             CsvProfilerService.DatasetProfile dataset_profile,
             List<AgentMessage> history

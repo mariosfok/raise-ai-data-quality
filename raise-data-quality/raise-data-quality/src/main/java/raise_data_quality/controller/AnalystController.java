@@ -1,3 +1,4 @@
+
 package raise_data_quality.controller;
 
 import org.springframework.http.HttpStatus;
@@ -9,6 +10,7 @@ import org.springframework.web.client.RestClientException;
 import raise_data_quality.quality.CsvTable;
 import raise_data_quality.service.analyst.AnalystChatService;
 import raise_data_quality.service.analyst.AnalystSessionService;
+import raise_data_quality.service.analyst.PythonAgentClient;
 import raise_data_quality.service.analyst.model.AnalystSession;
 
 import java.nio.charset.StandardCharsets;
@@ -20,17 +22,21 @@ public class AnalystController {
 
     private final AnalystSessionService sessionService;
     private final AnalystChatService chatService;
+    private final PythonAgentClient pythonAgentClient;
 
     public AnalystController(
             AnalystSessionService sessionService,
-            AnalystChatService chatService
+            AnalystChatService chatService,
+            PythonAgentClient pythonAgentClient
     ) {
         this.sessionService = sessionService;
         this.chatService = chatService;
+        this.pythonAgentClient = pythonAgentClient;
     }
 
     /**
      * Uploads a CSV and creates a new analyst session.
+     * The dataset is also sent to the Python AI Agent.
      */
     @PostMapping(
             value = "/upload",
@@ -69,6 +75,22 @@ public class AnalystController {
                 filename,
                 csvTable
         );
+
+        try {
+            // Send the actual dataset to the Python AI Agent.
+            pythonAgentClient.uploadDataset(
+                    session.getSessionId(),
+                    filename,
+                    csvTable
+            );
+
+        } catch (RuntimeException error) {
+
+            // Roll back the Java session if Python upload fails.
+            sessionService.removeSession(session.getSessionId());
+
+            throw error;
+        }
 
         return Map.of(
                 "sessionId", session.getSessionId(),

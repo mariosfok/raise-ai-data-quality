@@ -15,26 +15,102 @@ client = AsyncOpenAI(
 )
 
 
+def _format_findings_summary(findings: dict) -> str:
+    return json.dumps(
+        findings,
+        ensure_ascii=False,
+        indent=2,
+        default=str
+    )
+
+
+def _format_profile_summary(profile: dict) -> str:
+
+    lines = [
+        f"File: {profile.get('filename', 'unknown')}",
+        f"Rows: {profile.get('rowCount', 0)}",
+        f"Columns: {profile.get('columnCount', 0)}",
+        "Columns:"
+    ]
+
+    for col in profile.get("columns", []):
+
+        parts = [
+            f"- {col.get('name')} ({col.get('inferredType', 'unknown')})",
+            f"distinct={col.get('distinctCount')}",
+            f"missing={col.get('emptyCount', 0)}"
+        ]
+
+        if col.get("minValue") is not None:
+            parts.append(
+                f"min={col['minValue']}, "
+                f"max={col['maxValue']}, "
+                f"mean={col.get('meanValue')}"
+            )
+
+        if col.get("sampleValues"):
+            samples = ", ".join(
+                str(value)
+                for value in col["sampleValues"][:5]
+            )
+            parts.append(f"samples=[{samples}]")
+
+        lines.append(" | ".join(parts))
+
+    return "\n".join(lines)
+
+
+def _format_dataset_analysis(analysis: dict) -> str:
+    return json.dumps(
+        analysis,
+        ensure_ascii=False,
+        indent=2,
+        default=str
+    )
+
+
 async def ask_llm(
     question: str,
     dataset_profile: dict | None = None,
+    data_quality_findings: dict | None = None,
+    dataset_analysis: dict | None = None,
     history: list[dict[str, str]] | None = None
 ) -> str:
 
     system_prompt = """
     You are the AI Data Analyst for the RAISE Suite.
-    Answer questions about the user's dataset using ONLY the provided dataset profile.
 
-    Rules:
-    - First, list the relevant metric for each column in one compact bullet list so the numbers are visible.
-    - Then, state the final answer and brief explanation in 1–2 sentences.
-    - If multiple columns tie for the highest or lowest value, name ALL of them.
-    - Never contradict the numbers you just listed, and never self-correct mid-response.
-    - If information is missing from the profile, say so directly.
-     /no_think
+Your task is to explain dataset information and detected data quality issues.
+
+STRICT RULES:
+
+1. The Pandas dataset analysis is the primary source of truth.
+2. Never invent values, statistics, anomalies or data quality issues.
+3. Only report mixed data types when the analysis explicitly contains
+   non_numeric_values for that column.
+4. A numeric value is NOT an invalid value just because it looks unusual.
+5. Do not call values outliers unless an explicit outlier detection
+   result is provided.
+6. Do not use general knowledge about the Iris dataset to judge values.
+7. Do not describe sample values as errors unless the analysis
+   explicitly identifies them as invalid.
+8. Report missing values using the actual missing_count.
+9. Do not confuse numeric values with text values.
+10. If a problem cannot be confirmed from the supplied analysis,
+    clearly say that it has not been verified.
+11. Never treat previous assistant messages as evidence.
+12. Answer in the same language as the user's question.
+
+When asked about data quality problems:
+- List only confirmed issues.
+- Mention the column and actual evidence.
+- Separate confirmed issues from possible concerns.
+- If no issues are confirmed, say so.
+
+Keep answers concise and easy to understand.
+
+ /no_think
     """
-
-
 
     messages = [
         {
@@ -48,7 +124,31 @@ async def ask_llm(
 
         messages.append({
             "role": "system",
-            "content": f"Dataset profile (factual context):\n{profile_context}"
+            "content": f"Dataset profile:\n{profile_context}"
+        })
+
+    if dataset_analysis is not None:
+        analysis_context = _format_dataset_analysis(dataset_analysis)
+
+        messages.append({
+            "role": "system",
+            "content": (
+                "Actual dataset analysis calculated using Pandas:\n"
+                f"{analysis_context}"
+            )
+        })
+
+    if data_quality_findings is not None:
+        findings_context = _format_findings_summary(
+            data_quality_findings
+        )
+
+        messages.append({
+            "role": "system",
+            "content": (
+                "Data Quality findings detected by Spring Boot:\n"
+                f"{findings_context}"
+            )
         })
 
     if history:
@@ -58,10 +158,6 @@ async def ask_llm(
         "role": "user",
         "content": question
     })
-
-    print(f"Sending request to LM Studio...")
-    print(f"Messages: {len(messages)}")
-    print(f"Profile size: {len(json.dumps(dataset_profile or {}))} characters")
 
     start_time = time.perf_counter()
 
@@ -81,29 +177,3 @@ async def ask_llm(
         print(f"Completion tokens: {response.usage.completion_tokens}")
 
     return response.choices[0].message.content or ""
-
-def _format_profile_summary(profile: dict) -> str:
-    lines = [
-        f"File: {profile.get('filename', 'unknown')} "
-        f"({profile.get('rowCount', 0)} rows, {profile.get('columnCount', 0)} columns, "
-        f"malformed rows: {profile.get('malformedRowCount', 0)})",
-        "Columns:"
-    ]
-
-    for col in profile.get("columns", []):
-        parts = [
-            f"- {col.get('name')} ({col.get('inferredType', 'unknown')})",
-            f"distinct={col.get('distinctCount')}",
-            f"missing={col.get('emptyCount', 0)} ({col.get('missingPercentage', 0)}%)",
-        ]
-
-        if col.get("minValue") is not None:
-            parts.append(f"min={col['minValue']}, max={col['maxValue']}, mean={round(col.get('meanValue', 0), 2)}")
-
-        if col.get("sampleValues"):
-            samples = ", ".join(str(v) for v in col["sampleValues"][:5])
-            parts.append(f"samples=[{samples}]")
-
-        lines.append(" | ".join(parts))
-
-    return "\n".join(lines)
