@@ -149,7 +149,11 @@ public class AnalystController {
     public ResponseEntity<Void> deleteSession(
             @PathVariable String sessionId
     ) {
+        // Remove the Java session.
         sessionService.removeSession(sessionId);
+
+        // Remove the Python dataset.
+        pythonAgentClient.deleteDataset(sessionId);
 
         return ResponseEntity.noContent().build();
     }

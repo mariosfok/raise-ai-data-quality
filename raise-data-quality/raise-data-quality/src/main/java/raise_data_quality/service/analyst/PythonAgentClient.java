@@ -80,6 +80,8 @@ public class PythonAgentClient {
 
     public void deleteDataset(String sessionId) {
 
+        System.out.println("Deleting dataset with sessionId: [" + sessionId + "]");
+
         restClient.delete()
                 .uri("/datasets/{sessionId}", sessionId)
                 .retrieve()

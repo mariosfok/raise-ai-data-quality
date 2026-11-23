@@ -8,12 +8,13 @@ from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from services.llm_client import ask_llm
+from services.dataset_analyzer import analyze_dataset
 
 
 app = FastAPI(
     title="RAISE AI Agent",
     description="AI Agent for dataset analysis in RAISE Suite",
-    version="0.3.0"
+    version="0.4.0"
 )
 
 
@@ -21,8 +22,6 @@ app = FastAPI(
 # DATASET STORAGE
 # --------------------------------------------------
 
-# Temporary in-memory storage.
-# Each session_id is associated with a Pandas DataFrame.
 DATASETS: dict[str, dict[str, Any]] = {}
 
 
@@ -56,7 +55,12 @@ async def upload_dataset(request: DatasetUploadRequest):
             detail="Dataset must contain columns."
         )
 
-    # Every row must have the same number of values as the header.
+    if len(set(request.columns)) != len(request.columns):
+        raise HTTPException(
+            status_code=400,
+            detail="Dataset contains duplicate column names."
+        )
+
     for index, row in enumerate(request.rows):
         if len(row) != len(request.columns):
             raise HTTPException(
@@ -73,13 +77,11 @@ async def upload_dataset(request: DatasetUploadRequest):
             detail="A dataset already exists for this session."
         )
 
-    # Convert the received data into a Pandas DataFrame.
     df = pd.DataFrame(
         request.rows,
         columns=request.columns
     )
 
-    # Store the DataFrame for later analysis.
     DATASETS[session_id] = {
         "filename": request.filename,
         "dataframe": df
@@ -120,7 +122,7 @@ async def get_dataset(session_id: str):
 @app.delete("/datasets/{session_id}")
 async def delete_dataset(session_id: str):
 
-    if session_id not in DATASETS:
+    if session_id not in DATASETS:      
         raise HTTPException(
             status_code=404,
             detail="Dataset not found for this session."
@@ -144,6 +146,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    session_id: str
     question: str
     dataset_profile: dict[str, Any] | None = None
     data_quality_findings: dict[str, Any] | None = None
@@ -152,12 +155,16 @@ class ChatRequest(BaseModel):
 
 @app.get("/")
 def root():
-    return {"message": "RAISE AI Agent is running!"}
+    return {
+        "message": "RAISE AI Agent is running!"
+    }
 
 
 @app.get("/health")
 def health_check():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy"
+    }
 
 
 @app.post("/chat")
@@ -169,6 +176,20 @@ async def chat(request: ChatRequest):
             detail="Question cannot be empty."
         )
 
+    # Find the actual dataset associated with this session.
+    dataset = DATASETS.get(request.session_id)
+
+    if dataset is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset not found for this session."
+        )
+
+    df = dataset["dataframe"]
+
+    # Calculate actual statistics using Pandas.
+    dataset_analysis = analyze_dataset(df)
+
     history = [
         message.model_dump()
         for message in request.history
@@ -176,13 +197,17 @@ async def chat(request: ChatRequest):
 
     try:
         answer = await ask_llm(
-            question=request.question,
-            dataset_profile=request.dataset_profile,
-            data_quality_findings=request.data_quality_findings,
-            history=history
-        )
+    question=request.question,
+    dataset_profile=request.dataset_profile,
+    data_quality_findings=request.data_quality_findings,
+    history=request.history,
+    df=df
+)
 
-        return {"answer": answer}
+        return {
+            "session_id": request.session_id,
+            "answer": answer
+        }
 
     except OpenAIError as error:
         raise HTTPException(

@@ -38,7 +38,9 @@ def analyze_dataset(df: pd.DataFrame) -> dict:
                 "valid_numeric_count": int(valid_numeric.count()),
                 "minimum": float(valid_numeric.min()),
                 "maximum": float(valid_numeric.max()),
-                "mean": float(valid_numeric.mean())
+                "mean": float(valid_numeric.mean()),
+                "median": float(valid_numeric.median()),
+                "standard_deviation": float(valid_numeric.std())
             }
 
         if not invalid_numeric.empty and not valid_numeric.empty:
