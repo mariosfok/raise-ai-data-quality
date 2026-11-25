@@ -1,15 +1,39 @@
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """All tunable values of the agent. Each one can be overridden in .env
+    (e.g. LLM_TIMEOUT_SECONDS=60)."""
+
+    # --- LM Studio (OpenAI-compatible server) ---
     lm_studio_base_url: str = "http://localhost:1234/v1"
-    lm_studio_model: str = "qwen/qwen3-4b-2507"
     lm_studio_api_key: str = "lm-studio"
+    lm_studio_model: str = "qwen/qwen3-4b-2507"
+
+    # --- LLM call behaviour ---
+    llm_timeout_seconds: float = 120.0      # max time for ONE LLM call
+    llm_max_tokens: int = 1500
+    llm_temperature: float = 0.2
+
+    # --- Agent loop limits ---
+    chat_max_tool_iterations: int = 8       # tool rounds per chat question
+    assess_max_tool_iterations: int = 4     # extra tool rounds in /assess (after the baseline)
+    request_timeout_seconds: float = 300.0  # max time for a whole /chat or /assess request
+
+    # --- Context size protection (small local models have small context windows) ---
+    max_history_messages: int = 12
+    max_tool_result_chars: int = 12000
+    max_context_chars: int = 16000
+
+    # --- Sessions ---
+    session_ttl_minutes: int = 60           # datasets idle longer than this are removed
+
+    log_level: str = "INFO"
 
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_file_encoding="utf-8"
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
 

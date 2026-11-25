@@ -1,424 +1,325 @@
+"""Communication with the local LLM (LM Studio) and the tool-calling loop.
 
+The loop works like this:
+  1. Send the conversation + the list of available tools to the LLM.
+  2. If the LLM asks for tools, run them in Python and send the results back.
+  3. Repeat until the LLM answers with plain text (or the iteration limit is hit).
+
+Every tool execution is recorded in a `tool_trace` list, so Spring Boot / React
+can show *how* the agent reached its answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
 import json
+import logging
 import time
+from typing import Any
 
+import pandas as pd
 from openai import AsyncOpenAI
 
 from config import settings
-from services import analysis_tools
+from services.tools import ANALYSIS_TOOLS, execute_analysis_tool
 
+logger = logging.getLogger("raise.agent")
 
 client = AsyncOpenAI(
     base_url=settings.lm_studio_base_url,
     api_key=settings.lm_studio_api_key,
-    timeout=90.0,
-    max_retries=0
+    timeout=settings.llm_timeout_seconds,
+    max_retries=1,
 )
 
 
-# --------------------------------------------------
-# FUNCTION CALLING TOOLS
-# --------------------------------------------------
+CHAT_SYSTEM_PROMPT = """
+You are the AI Data Analyst for the RAISE Suite.
 
-ANALYSIS_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "dataset_overview",
-            "description": "Get general information about the dataset, including rows, columns and duplicates.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "column_statistics",
-            "description": "Calculate numeric statistics for a specific column.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "column": {"type": "string"}
-                },
-                "required": ["column"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "value_counts",
-            "description": "Get the most frequent values in a column.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "column": {"type": "string"}
-                },
-                "required": ["column"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "column_quality",
-            "description": "Check missing values, repeated values and non-numeric values in a column.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "column": {"type": "string"}
-                },
-                "required": ["column"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "correlation",
-            "description": "Calculate correlation between two numeric columns.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "column_a": {"type": "string"},
-                    "column_b": {"type": "string"}
-                },
-                "required": ["column_a", "column_b"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "detect_outliers",
-            "description": "Detect statistical outliers in a numeric column using the IQR method.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "column": {"type": "string"}
-                },
-                "required": ["column"]
-            }
-        }
-    },
-    {
-    "type": "function",
-    "function": {
-        "name": "dataset_quality_report",
-        "description": (
-            "Generate an overall data quality report. "
-            "Use this when the user asks for a general "
-            "dataset quality assessment or report."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-        }
-    }
-}
-]
+Your task is to analyze datasets and answer user questions using real data and Python computational tools.
 
+STRICT RULES:
+1. Never invent dataset values, counts, percentages, correlations, or quality issues.
+2. Always use the Python analysis tools for calculations and verification.
+3. You can chain multiple tools sequentially (e.g., overview -> quality assessment -> outlier detection -> row inspection -> cleaning preview) to answer complex questions thoroughly.
+4. Distinguish clearly between:
+   - Missing values vs. non-numeric/invalid values.
+   - Statistical outliers (extreme values) vs. actual data quality errors.
+   - Legitimate repeated categorical values vs. unintended duplicate records.
+5. Never invent composite quality scores or ratings not returned by the tools.
+6. Cleaning suggestions and preview_cleaning_transformation are strictly non-destructive previews: they NEVER modify the stored dataset. Never say that a row has "now been filled/updated"; present them as proposed changes with before/after examples.
+7. Distinguish mean (μέση τιμή) from median (διάμεσος) accurately.
+7. If a column does not exist or data is insufficient for a method, state that clearly.
+8. Base your answer strictly on actual tool outputs and respond in the same language as the user's question.
+9. Treat uploaded metadata as contextual information about the dataset, not as observed data.
+10. Treat formal schema constraints (types, required fields, ranges, enums, patterns) as authoritative only when explicitly present in the supplied schema/maDMP.
+11. Never infer a missing value from a description. A string such as 'Unknown' or 'Flower' is not a missing value unless the dataset's missing-value convention or metadata explicitly defines it as one.
+12. When the user asks for exact row numbers or values, retrieve actual rows with query_rows or use row-level evidence returned by a tool. Do not guess from a profile summary.
+13. Distinguish metadata descriptions from validation rules. A column description alone does not define an allowed range or enum.
+14. Row numbers ("row_index") are 1-based data row numbers: row 1 is the first row after the CSV header.
+15. Findings from Spring Boot are rule-based hints. Confirm them with tools before presenting them as facts.
 
-def execute_analysis_tool(
-    name: str,
-    arguments: dict,
-    df
-) -> dict:
-
-    available_tools = {
-    "dataset_overview": analysis_tools.dataset_overview,
-    "column_statistics": analysis_tools.column_statistics,
-    "value_counts": analysis_tools.value_counts,
-    "column_quality": analysis_tools.column_quality,
-    "correlation": analysis_tools.correlation,
-    "detect_outliers": analysis_tools.detect_outliers,
-    "dataset_quality_report": analysis_tools.dataset_quality_report
-}
-
-    tool = available_tools.get(name)
-
-    if tool is None:
-        return {"error": f"Unknown analysis tool: {name}"}
-    print(f"TOOL CALLED: {name}")
-    print(f"ARGUMENTS: {arguments}")
-
-
-    try:
-        return tool(df, **arguments)
-    
-
-    except Exception as error:
-        return {
-            "error": str(error)
-        }
+/no_think
+"""
 
 
 # --------------------------------------------------
-# FORMATTERS
+# HELPERS
 # --------------------------------------------------
 
-def _format_findings_summary(findings: dict) -> str:
-    return json.dumps(
-        findings,
-        ensure_ascii=False,
-        indent=2,
-        default=str
-    )
+def to_limited_json(value: Any, max_chars: int) -> str:
+    """Serialize to JSON and cut it if it is too long for the model context."""
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    if len(text) > max_chars:
+        text = text[:max_chars] + " ... [truncated to protect the model context]"
+    return text
 
 
-def _format_profile_summary(profile: dict) -> str:
-
+def _format_profile_summary(profile: dict[str, Any]) -> str:
+    """Profile comes from Spring Boot (camelCase keys)."""
     lines = [
         f"File: {profile.get('filename', 'unknown')}",
         f"Rows: {profile.get('rowCount', 0)}",
         f"Columns: {profile.get('columnCount', 0)}",
-        "Columns:"
+        "Columns:",
     ]
-
     for col in profile.get("columns", []):
-
         parts = [
             f"- {col.get('name')} ({col.get('inferredType', 'unknown')})",
             f"distinct={col.get('distinctCount')}",
-            f"missing={col.get('emptyCount', 0)}"
+            f"missing={col.get('emptyCount', 0)}",
         ]
-
         if col.get("minValue") is not None:
-            parts.append(
-                f"min={col['minValue']}, "
-                f"max={col['maxValue']}, "
-                f"mean={col.get('meanValue')}"
-            )
-
+            parts.append(f"min={col['minValue']}, max={col.get('maxValue')}, mean={col.get('meanValue')}")
         if col.get("sampleValues"):
-            samples = ", ".join(
-                str(value)
-                for value in col["sampleValues"][:5]
-            )
-            parts.append(f"samples=[{samples}]")
-
+            parts.append("samples=[" + ", ".join(str(v) for v in col["sampleValues"][:5]) + "]")
         lines.append(" | ".join(parts))
-
     return "\n".join(lines)
 
 
-def _format_dataset_analysis(analysis: dict) -> str:
-    return json.dumps(
-        analysis,
-        ensure_ascii=False,
-        indent=2,
-        default=str
+def build_context_messages(
+    system_prompt: str,
+    *,
+    dataset_profile: dict[str, Any] | None = None,
+    data_quality_findings: dict[str, Any] | None = None,
+    schema_definition: dict[str, Any] | None = None,
+    metadata: dict[str, Any] | None = None,
+    last_assessment: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Build the first messages of the conversation (instructions + context)."""
+    max_chars = settings.max_context_chars
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+
+    if dataset_profile:
+        messages.append({
+            "role": "system",
+            "content": f"Dataset profile:\n{_format_profile_summary(dataset_profile)}",
+        })
+
+    if data_quality_findings:
+        messages.append({
+            "role": "system",
+            "content": (
+                "Rule-based data quality findings detected by Spring Boot "
+                "(hints to confirm with tools, batch = group of 100 rows):\n"
+                + to_limited_json(data_quality_findings, max_chars)
+            ),
+        })
+
+    if metadata:
+        messages.append({
+            "role": "system",
+            "content": (
+                "Uploaded dataset metadata (descriptive context; not raw observations):\n"
+                + to_limited_json(metadata, max_chars)
+                + "\n\nUse this metadata to understand the dataset title, purpose, descriptions, "
+                "variables, units, provenance, and documented conventions. Do not invent "
+                "constraints that are not explicitly stated."
+            ),
+        })
+
+    if schema_definition:
+        messages.append({
+            "role": "system",
+            "content": (
+                "A formal schema / maDMP specification is available for this session. "
+                "Use validate_schema when the user asks about conformance, expected types, "
+                "required fields, ranges, allowed values, or other schema constraints. "
+                "The schema is the source of truth for those constraints."
+            ),
+        })
+
+    if last_assessment and last_assessment.get("findings"):
+        compact = [
+            {k: f.get(k) for k in ("id", "dimension", "column", "issue", "severity", "rows", "verification")}
+            for f in last_assessment["findings"]
+        ]
+        messages.append({
+            "role": "system",
+            "content": "Findings of the last autonomous assessment of this dataset:\n"
+                       + to_limited_json(compact, max_chars),
+        })
+
+    return messages
+
+
+# --------------------------------------------------
+# TOOL EXECUTION
+# --------------------------------------------------
+
+async def execute_tool_cached(
+    name: str,
+    arguments: dict[str, Any],
+    df: pd.DataFrame,
+    session_schema: dict[str, Any] | None,
+    cache: dict[str, Any],
+    trace: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Run one tool (or reuse the cached result) and record it in the trace."""
+    signature = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+    started = time.perf_counter()
+
+    if signature in cache:
+        result = cache[signature]
+        status = "cached"
+    else:
+        # Tools are normal (blocking) pandas code. Running them in a worker thread
+        # keeps the FastAPI server responsive while a tool is computing.
+        result = await asyncio.to_thread(
+            execute_analysis_tool,
+            name=name,
+            arguments=arguments,
+            df=df,
+            session_schema=session_schema,
+        )
+        status = "error" if isinstance(result, dict) and "error" in result else "ok"
+        if status == "ok":
+            cache[signature] = result
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    trace.append({
+        "step": len(trace) + 1,
+        "tool": name,
+        "arguments": arguments,
+        "status": status,
+        "duration_ms": duration_ms,
+    })
+    logger.info("tool=%s status=%s duration_ms=%d", name, status, duration_ms)
+    return result
+
+
+async def _create_completion(messages: list[dict[str, Any]], **extra: Any):
+    return await client.chat.completions.create(
+        model=settings.lm_studio_model,
+        messages=messages,
+        temperature=settings.llm_temperature,
+        max_tokens=settings.llm_max_tokens,
+        **extra,
     )
 
 
-# --------------------------------------------------
-# TOOL EXECUTION LOOP
-# --------------------------------------------------
+async def run_tool_loop(
+    messages: list[dict[str, Any]],
+    df: pd.DataFrame,
+    *,
+    session_schema: dict[str, Any] | None,
+    cache: dict[str, Any],
+    trace: list[dict[str, Any]],
+    max_iterations: int,
+) -> str:
+    """Let the LLM call tools until it gives a text answer. Mutates `messages`."""
+    called_this_turn: set[str] = set()
 
-async def run_analysis_tools(messages: list, df) -> str:
-
-    for _ in range(5):
-
-        response = await client.chat.completions.create(
-            model=settings.lm_studio_model,
-            messages=messages,
-            tools=ANALYSIS_TOOLS,
-            tool_choice="auto",
-            temperature=0.2,
-            max_tokens=1000
-        )
-
+    for _ in range(max_iterations):
+        response = await _create_completion(messages, tools=ANALYSIS_TOOLS, tool_choice="auto")
         assistant_message = response.choices[0].message
 
-        # AI has finished its analysis.
         if not assistant_message.tool_calls:
-
             return assistant_message.content or ""
 
-        # Add the assistant tool-call message to history.
-        messages.append(
-            assistant_message.model_dump(exclude_none=True)
-        )
+        messages.append(assistant_message.model_dump(exclude_none=True))
 
-        # Execute every requested tool.
         for tool_call in assistant_message.tool_calls:
-
-            tool_name = tool_call.function.name
-
+            name = tool_call.function.name
             try:
-                arguments = json.loads(
-                    tool_call.function.arguments or "{}"
-                )
-
+                arguments = json.loads(tool_call.function.arguments or "{}")
                 if not isinstance(arguments, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
-
-                result = execute_analysis_tool(
-                    tool_name,
-                    arguments,
-                    df
-                )
-
             except (json.JSONDecodeError, ValueError) as error:
-
-                result = {
-                    "error": f"Invalid tool arguments: {error}"
-                }
+                result: dict[str, Any] = {"error": f"Invalid tool arguments: {error}"}
+            else:
+                signature = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+                if signature in called_this_turn:
+                    # Small models sometimes loop on the same call; tell them to move on.
+                    result = {
+                        "note": (
+                            f"Tool '{name}' was already called with identical arguments. "
+                            "Use the previous result or call a different tool."
+                        )
+                    }
+                else:
+                    called_this_turn.add(signature)
+                    result = await execute_tool_cached(name, arguments, df, session_schema, cache, trace)
 
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "content": json.dumps(
-                    result,
-                    ensure_ascii=False,
-                    default=str
-                )
+                "content": to_limited_json(result, settings.max_tool_result_chars),
             })
 
-    # Ask for a final response after the tool-call limit.
-    response = await client.chat.completions.create(
-        model=settings.lm_studio_model,
-        messages=messages,
-        temperature=0.2,
-        max_tokens=1000
-    )
-
+    # Iteration limit reached: ask for a final answer without tools.
+    messages.append({
+        "role": "user",
+        "content": "Tool limit reached. Give your final answer now, using only the tool results above.",
+    })
+    response = await _create_completion(messages)
     return response.choices[0].message.content or ""
 
 
 # --------------------------------------------------
-# MAIN LLM FUNCTION
+# CHAT
 # --------------------------------------------------
 
 async def ask_llm(
     question: str,
-    dataset_profile: dict | None = None,
-    data_quality_findings: dict | None = None,
-    dataset_analysis: dict | None = None,
+    *,
+    df: pd.DataFrame,
+    cache: dict[str, Any],
+    dataset_profile: dict[str, Any] | None = None,
+    data_quality_findings: dict[str, Any] | None = None,
+    schema_definition: dict[str, Any] | None = None,
+    metadata: dict[str, Any] | None = None,
+    last_assessment: dict[str, Any] | None = None,
     history: list[dict[str, str]] | None = None,
-    df=None
-) -> str:
+) -> dict[str, Any]:
+    """Answer one user question. Returns the answer and the tool trace."""
+    messages = build_context_messages(
+        CHAT_SYSTEM_PROMPT,
+        dataset_profile=dataset_profile,
+        data_quality_findings=data_quality_findings,
+        schema_definition=schema_definition,
+        metadata=metadata,
+        last_assessment=last_assessment,
+    )
 
-    system_prompt = """
-You are the AI Data Analyst for the RAISE Suite.
-
-Your task is to analyze datasets and answer user questions
-using actual data and computational tools.
-
-STRICT RULES:
-
-1. Never invent dataset values or statistics.
-2. Use Python analysis tools for calculations.
-3. When a question requires a calculation, call the appropriate tool.
-4. Never claim that an analysis was performed if no tool was executed.
-5. Never invent outliers, correlations or quality issues.
-6. Use actual tool results as the source of truth.
-7. If a column does not exist, explain that clearly.
-8. Distinguish missing values from non-numeric values.
-9. Do not use general knowledge to invent dataset information.
-10. Previous assistant messages are not evidence.
-11. If information is unavailable, explain the limitation.
-12. Answer in the same language as the user's question.
-
-You can use multiple tools if a question requires them.
-
-Explain the results clearly and provide useful interpretations.
-
-Keep answers concise and easy to understand.
-
- /no_think
-    """
-
-    messages = [
-        {
-            "role": "system",
-            "content": system_prompt
-        }
-    ]
-
-    # Dataset profile from Java.
-    if dataset_profile is not None:
-
-        profile_context = _format_profile_summary(
-            dataset_profile
-        )
-
-        messages.append({
-            "role": "system",
-            "content": f"Dataset profile:\n{profile_context}"
-        })
-
-    # Dataset analysis from Pandas.
-    if dataset_analysis is not None:
-
-        analysis_context = _format_dataset_analysis(
-            dataset_analysis
-        )
-
-        messages.append({
-            "role": "system",
-            "content": (
-                "Existing Pandas dataset analysis:\n"
-                f"{analysis_context}"
-            )
-        })
-
-    # Data quality findings from Spring Boot.
-    if data_quality_findings is not None:
-
-        findings_context = _format_findings_summary(
-            data_quality_findings
-        )
-
-        messages.append({
-            "role": "system",
-            "content": (
-                "Data Quality findings detected by Spring Boot:\n"
-                f"{findings_context}"
-            )
-        })
-
-    # Previous conversation.
+    # Keep only the most recent messages so the context does not overflow.
     if history:
+        messages.extend(history[-settings.max_history_messages:])
 
-        messages.extend(history)
+    messages.append({"role": "user", "content": question})
 
-    messages.append({
-        "role": "user",
-        "content": question
-    })
+    trace: list[dict[str, Any]] = []
+    started = time.perf_counter()
 
-    start_time = time.perf_counter()
+    answer = await run_tool_loop(
+        messages,
+        df,
+        session_schema=schema_definition,
+        cache=cache,
+        trace=trace,
+        max_iterations=settings.chat_max_tool_iterations,
+    )
 
-    # Use tools when the actual dataset is available.
-    if df is not None:
-
-        answer = await run_analysis_tools(
-            messages,
-            df
-        )
-
-    else:
-
-        response = await client.chat.completions.create(
-            model=settings.lm_studio_model,
-            messages=messages,
-            temperature=0.2,
-            max_tokens=1000
-        )
-
-        answer = response.choices[0].message.content or ""
-
-        if response.usage:
-            print(f"Prompt tokens: {response.usage.prompt_tokens}")
-            print(f"Completion tokens: {response.usage.completion_tokens}")
-
-    elapsed = time.perf_counter() - start_time
-
-    print(f"LLM response time: {elapsed:.2f} seconds")
-
-    return answer
+    elapsed = round(time.perf_counter() - started, 2)
+    logger.info("chat answered in %.2fs with %d tool calls", elapsed, len(trace))
+    return {"answer": answer, "tool_trace": trace, "elapsed_seconds": elapsed}

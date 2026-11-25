@@ -1,36 +1,40 @@
+from typing import Any
 
 import pandas as pd
 
+from services.tools.core import (
+    extract_clean_series,
+    infer_column_type,
+    parse_numeric,
+    to_json_safe,
+)
 
-def analyze_dataset(df: pd.DataFrame) -> dict:
-    analysis = {
+
+def analyze_dataset(df: pd.DataFrame) -> dict[str, Any]:
+    analysis: dict[str, Any] = {
         "row_count": len(df),
         "column_count": len(df.columns),
         "duplicate_rows": int(df.duplicated().sum()),
-        "columns": []
+        "columns": [],
     }
 
     for column in df.columns:
-        values = df[column].astype("string").str.strip()
-        non_empty = values.replace("", pd.NA).dropna()
+        _, non_empty, _ = extract_clean_series(df[column])
+        meta = infer_column_type(df[column])
 
-        numeric_values = pd.to_numeric(
-            non_empty,
-            errors="coerce"
-        )
+        valid_numeric = parse_numeric(non_empty).dropna()
+        invalid_numeric = non_empty[parse_numeric(non_empty).isna()]
 
-        valid_numeric = numeric_values.dropna()
-        invalid_numeric = non_empty[numeric_values.isna()]
-
-        column_info = {
+        column_info: dict[str, Any] = {
             "name": str(column),
-            "missing_count": int(values.isna().sum() + values.eq("").sum()),
-            "distinct_count": int(non_empty.nunique()),
+            "inferred_type": meta["inferred_type"],
+            "missing_count": meta["missing_count"],
+            "distinct_count": meta["distinct_count"],
             "sample_values": non_empty.head(5).tolist(),
             "top_values": {
                 str(k): int(v)
                 for k, v in non_empty.value_counts().head(8).items()
-            }
+            },
         }
 
         if not valid_numeric.empty:
@@ -40,7 +44,7 @@ def analyze_dataset(df: pd.DataFrame) -> dict:
                 "maximum": float(valid_numeric.max()),
                 "mean": float(valid_numeric.mean()),
                 "median": float(valid_numeric.median()),
-                "standard_deviation": float(valid_numeric.std())
+                "standard_deviation": float(valid_numeric.std()) if len(valid_numeric) >= 2 else None,
             }
 
         if not invalid_numeric.empty and not valid_numeric.empty:
@@ -51,4 +55,4 @@ def analyze_dataset(df: pd.DataFrame) -> dict:
 
         analysis["columns"].append(column_info)
 
-    return analysis
+    return to_json_safe(analysis)
