@@ -6,6 +6,7 @@ import raise_data_quality.service.CsvProfilerService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class AnalystSession {
 
@@ -13,6 +14,9 @@ public class AnalystSession {
     private final String filename;
     private final CsvTable dataset;
     private final CsvProfilerService.DatasetProfile profile;
+    private final Map<String, Object> metadata;
+    private final Map<String, Object> schemaDefinition;
+    private final Map<String, Object> dataQualityFindings;
 
     private final List<ChatMessage> history = new ArrayList<>();
 
@@ -24,10 +28,25 @@ public class AnalystSession {
             CsvTable dataset,
             CsvProfilerService.DatasetProfile profile
     ) {
+        this(sessionId, filename, dataset, profile, null, null, null);
+    }
+
+    public AnalystSession(
+            String sessionId,
+            String filename,
+            CsvTable dataset,
+            CsvProfilerService.DatasetProfile profile,
+            Map<String, Object> metadata,
+            Map<String, Object> schemaDefinition,
+            Map<String, Object> dataQualityFindings
+    ) {
         this.sessionId = sessionId;
         this.filename = filename;
         this.dataset = dataset;
         this.profile = profile;
+        this.metadata = metadata;
+        this.schemaDefinition = schemaDefinition;
+        this.dataQualityFindings = dataQualityFindings;
         this.lastAccessed = Instant.now();
     }
 
@@ -45,6 +64,18 @@ public class AnalystSession {
 
     public CsvProfilerService.DatasetProfile getProfile() {
         return profile;
+    }
+
+    public Map<String, Object> getMetadata() {
+        return metadata;
+    }
+
+    public Map<String, Object> getSchemaDefinition() {
+        return schemaDefinition;
+    }
+
+    public Map<String, Object> getDataQualityFindings() {
+        return dataQualityFindings;
     }
 
     public synchronized List<ChatMessage> getHistory() {

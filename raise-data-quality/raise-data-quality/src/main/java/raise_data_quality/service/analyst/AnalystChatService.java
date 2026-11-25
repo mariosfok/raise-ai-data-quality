@@ -1,4 +1,3 @@
-
 package raise_data_quality.service.analyst;
 
 import org.springframework.stereotype.Service;
@@ -16,27 +15,29 @@ public class AnalystChatService {
         this.pythonAgentClient = pythonAgentClient;
     }
 
-    public String ask(AnalystSession session, String question) {
-
+    public PythonAgentClient.AgentChatResponse askDetailed(AnalystSession session, String question) {
         if (question == null || question.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Question cannot be empty."
-            );
+            throw new IllegalArgumentException("Question cannot be empty.");
         }
 
         List<ChatMessage> previousMessages = session.getHistory();
 
-        String answer = pythonAgentClient.ask(
+        PythonAgentClient.AgentChatResponse response = pythonAgentClient.askDetailed(
                 session.getSessionId(),
                 question,
                 session.getProfile(),
+                session.getDataQualityFindings(),
+                session.getSchemaDefinition(),
                 previousMessages
         );
 
         session.addMessage(new ChatMessage("user", question));
-        session.addMessage(new ChatMessage("assistant", answer));
+        session.addMessage(new ChatMessage("assistant", response.answer()));
 
-        return answer;
+        return response;
     }
 
+    public String ask(AnalystSession session, String question) {
+        return askDetailed(session, question).answer();
+    }
 }

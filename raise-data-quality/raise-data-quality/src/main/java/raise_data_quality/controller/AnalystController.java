@@ -81,7 +81,8 @@ public class AnalystController {
             pythonAgentClient.uploadDataset(
                     session.getSessionId(),
                     filename,
-                    csvTable
+                    csvTable,
+                    null
             );
 
         } catch (RuntimeException error) {

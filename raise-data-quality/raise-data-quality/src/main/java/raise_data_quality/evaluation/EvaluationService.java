@@ -71,4 +71,43 @@ public class EvaluationService {
                 executionTimeMs
         );
     }
+
+    public EvaluationResult evaluateAgent(
+            GroundTruth groundTruth,
+            Map<String, Object> assessmentResponse,
+            int totalRows,
+            long executionTimeMs
+    ) {
+        if (groundTruth == null) {
+            throw new IllegalArgumentException("Ground truth is required.");
+        }
+        if (assessmentResponse == null) {
+            throw new IllegalArgumentException("Assessment response is required.");
+        }
+        if (totalRows < 0) {
+            throw new IllegalArgumentException("Total rows cannot be negative.");
+        }
+        if (executionTimeMs < 0) {
+            throw new IllegalArgumentException("Execution time cannot be negative.");
+        }
+
+        Set<GroundTruth.FindingIdentifier> expected =
+                new HashSet<>(groundTruth.expectedFindings());
+
+        Set<GroundTruth.FindingIdentifier> predicted =
+                findingMapper.extractAgentFindings(
+                        assessmentResponse,
+                        totalRows,
+                        BATCH_SIZE
+                );
+
+        EvaluationMetrics metrics = EvaluationMetrics.calculate(expected, predicted);
+
+        return new EvaluationResult(
+                groundTruth.datasetName(),
+                predicted.size(),
+                metrics,
+                executionTimeMs
+        );
+    }
 }

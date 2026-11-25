@@ -3,40 +3,50 @@ package raise_data_quality.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+
 import raise_data_quality.service.csv.CsvBatchReader;
 import raise_data_quality.service.validation.DataQualityChecker;
 import raise_data_quality.service.validation.DataQualityChecker.ValueLocation;
+import raise_data_quality.service.analyst.PythonAgentClient;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.*;
+import java.util.UUID;
 
 @Service
 public class AiAnalysisService {
 
     private static final List<String> CATEGORIES =
-            List.of("completeness", "validity", "uniqueness",
-                    "consistency", "plausibility");
-
-    private static final Set<String> AI_ALLOWED_CATEGORIES =
-            Set.of("consistency", "plausibility");
+            List.of(
+                    "completeness",
+                    "validity",
+                    "uniqueness",
+                    "consistency",
+                    "plausibility"
+            );
 
     private static final double MIN_MATCH_CONFIDENCE = 0.5;
 
     private final AiService aiService;
     private final CsvProfilerService csvProfilerService;
     private final DataQualityChecker checker;
+    private final PythonAgentClient pythonAgentClient;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AiAnalysisService(
             AiService aiService,
             CsvProfilerService csvProfilerService,
-            DataQualityChecker checker
+            DataQualityChecker checker,
+            PythonAgentClient pythonAgentClient
     ) {
         this.aiService = aiService;
         this.csvProfilerService = csvProfilerService;
         this.checker = checker;
+        this.pythonAgentClient = pythonAgentClient;
     }
 
     public record ColumnSummary(
@@ -59,7 +69,6 @@ public class AiAnalysisService {
             String issue,
             String severity,
             String checkType,
-            List<String> detectionMethods,
             int occurrences,
             List<Integer> batches,
             String explanation,
@@ -67,15 +76,12 @@ public class AiAnalysisService {
             String recommendation
     ) {}
 
-
-
     private record RawFinding(
             String dimension,
             String column,
             String issue,
             String severity,
             String checkType,
-            List<String> detectionMethods,
             int occurrences,
             Set<Integer> batches,
             String explanation,
@@ -83,9 +89,8 @@ public class AiAnalysisService {
             String recommendation
     ) {}
 
-
     private static class AggregatedIssue {
-        final Set<String> detectionMethods = new LinkedHashSet<>();
+
         final String dimension;
         final String column;
         final String issue;
@@ -130,7 +135,7 @@ public class AiAnalysisService {
             );
         }
 
-        // 1. Streaming profiling
+        // 1. Fast streaming profiling
         CsvProfilerService.DatasetProfile datasetProfile;
 
         try (CsvBatchReader reader =
@@ -207,7 +212,7 @@ public class AiAnalysisService {
             );
         }
 
-        // 4. Deterministic validation
+        // 4. Backend rule validation and batch indexing
         JsonNode schemaForJava =
                 payloadSchema != null
                         ? payloadSchema
@@ -224,14 +229,12 @@ public class AiAnalysisService {
 
         for (DataQualityChecker.Finding f : validationResult.findings()) {
 
-
             allRawFindings.add(new RawFinding(
                     f.dimension(),
                     f.column(),
                     f.issue(),
                     f.severity(),
                     "deterministic",
-                    f.detectionMethods(),
                     1,
                     f.batch() > 0
                             ? Set.of(f.batch())
@@ -242,10 +245,9 @@ public class AiAnalysisService {
                             : List.of(),
                     f.recommendation()
             ));
-
         }
 
-        // 5. Prepare AI context
+        // 5. LLM semantic and metadata-driven assessment
         Map<String, Object> metadataContext = new LinkedHashMap<>();
 
         if (uploadedMetadata != null) {
@@ -274,7 +276,6 @@ public class AiAnalysisService {
                         payloadSchema
                 );
 
-        // 6. AI semantic assessment
         try {
 
             String aiRaw = aiService.assessDataQuality(
@@ -291,38 +292,26 @@ public class AiAnalysisService {
 
                 for (JsonNode node : aiFindings) {
 
-                    // Reject findings explicitly marked as not issues.
-                    if (node.has("isIssue")
-                            && !node.path("isIssue").asBoolean(false)) {
-                        continue;
-                    }
-
                     String dimension =
-                            node.path("dimension").asText("plausibility")
-                                    .toLowerCase(Locale.ROOT);
+                            node.path("dimension").asText("plausibility");
 
-                    // AI is only responsible for semantic categories.
-                    if (!AI_ALLOWED_CATEGORIES.contains(dimension)) {
-                        continue;
+                    if (!CATEGORIES.contains(dimension)) {
+                        dimension = "plausibility";
                     }
 
                     String column = node.path("column").isString()
-                            ? node.path("column").asText().trim()
+                            ? node.path("column").asText()
                             : null;
 
-                    // AI findings must reference an existing CSV column.
-                    if (column == null
-                            || column.isEmpty()
-                            || !headers.contains(column)) {
-                        continue;
+                    if (column != null && !headers.contains(column)) {
+                        column = null;
                     }
 
                     String issue = node.path("issue")
                             .asText("Potential data quality issue");
 
-                    String severity = normalizeSeverity(
-                            node.path("severity").asText("medium")
-                    );
+                    String severity = node.path("severity")
+                            .asText("medium");
 
                     String explanation = node.path("explanation")
                             .asText("");
@@ -330,86 +319,68 @@ public class AiAnalysisService {
                     String recommendation = node.path("recommendation")
                             .asText("");
 
-                    // Reject explanations that contradict the finding.
-                    if (isExplicitlyNegative(explanation)) {
-                        continue;
-                    }
-
-                    // Extract evidence.
                     List<String> evidence = new ArrayList<>();
 
                     for (JsonNode ev : node.path("evidence")) {
-
                         String value = ev.asText("").trim();
 
-                        if (!value.isEmpty()
-                                && !evidence.contains(value)) {
+                        if (!value.isEmpty()) {
                             evidence.add(value);
                         }
                     }
 
-                    // AI findings must provide evidence.
-                    if (evidence.isEmpty()) {
-                        continue;
-                    }
+                    String lowerExp =
+                            explanation.toLowerCase(Locale.ROOT);
 
-                    // 7. Verify evidence against actual CSV values.
-                    @SuppressWarnings("unchecked")
-                    Map<String, ValueLocation> colLocs =
-                            (Map<String, ValueLocation>)
-                                    validationResult.valueLocations()
-                                            .get(column);
-
-                    if (colLocs == null) {
+                    if (lowerExp.contains("no missingness")
+                            || lowerExp.contains("no defect")
+                            || lowerExp.contains("no consistency defect")
+                            || lowerExp.contains("with no duplicates")
+                            || lowerExp.contains("confirms uniqueness")) {
                         continue;
                     }
 
                     int occurrences = 0;
                     Set<Integer> batches = new TreeSet<>();
-                    List<String> verifiedEvidence = new ArrayList<>();
 
-                    Set<String> uniqueEvidence =
-                            new LinkedHashSet<>(evidence);
+                    if (column != null && !evidence.isEmpty()) {
 
-                    for (String ev : uniqueEvidence) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, ValueLocation> colLocs =
+                                (Map<String, ValueLocation>)
+                                        validationResult.valueLocations()
+                                                .get(column);
 
-                        ValueLocation loc = colLocs.get(ev);
+                        if (colLocs != null) {
 
-                        // Support evidence formatted as "value: context".
-                        if (loc == null && ev.contains(":")) {
+                            for (String ev : evidence) {
 
-                            String candidate = ev.substring(
-                                    0,
-                                    ev.lastIndexOf(':')
-                            ).trim();
+                                ValueLocation loc = colLocs.get(ev);
 
-                            loc = colLocs.get(candidate);
+                                if (loc == null && ev.contains(":")) {
+                                    loc = colLocs.get(
+                                            ev.substring(
+                                                    0,
+                                                    ev.lastIndexOf(':')
+                                            ).trim()
+                                    );
+                                }
 
-                            if (loc != null) {
-                                ev = candidate;
+                                if (loc != null) {
+                                    occurrences += (int) loc.count;
+                                    batches.addAll(loc.batches);
+                                }
                             }
                         }
-
-                        // Ignore evidence that does not exist in the CSV.
-                        if (loc == null) {
-                            continue;
-                        }
-
-                        verifiedEvidence.add(ev);
-
-                        occurrences += (int) loc.count;
-                        batches.addAll(loc.batches);
                     }
 
-                    // Do not accept a finding without verified evidence.
-                    if (verifiedEvidence.isEmpty() || occurrences == 0) {
-                        continue;
+                    if (occurrences == 0) {
+                        occurrences = Math.max(1, evidence.size());
                     }
 
                     if (batches.isEmpty()) {
-                        continue;
+                        batches.add(1);
                     }
-
 
                     allRawFindings.add(new RawFinding(
                             dimension,
@@ -417,14 +388,12 @@ public class AiAnalysisService {
                             issue,
                             severity,
                             "ai",
-                            List.of("AI semantic assessment"),
                             occurrences,
                             batches,
                             explanation,
-                            verifiedEvidence,
+                            evidence,
                             recommendation
                     ));
-
                 }
             }
 
@@ -437,7 +406,7 @@ public class AiAnalysisService {
             throw e;
         }
 
-        // 8. Build final response
+        // 6. Build final Java analysis response
         Map<String, Object> response =
                 new LinkedHashMap<>(
                         buildCleanResponse(allRawFindings)
@@ -445,82 +414,26 @@ public class AiAnalysisService {
 
         response.put("totalRows", datasetProfile.rowCount());
 
+        // 7. Upload the original CSV to Python AI Agent (best-effort so analysis still works if agent is offline)
+        String agentSessionId = UUID.randomUUID().toString();
+        try {
+            PythonAgentClient.AgentDatasetResponse agentUpload =
+                    pythonAgentClient.uploadDataset(
+                            agentSessionId,
+                            datasetFile
+                    );
+
+            response.put("agentSessionId", agentUpload.session_id());
+            response.put("agentFilename", agentUpload.filename());
+            response.put("agentReady", true);
+            response.put("agentRowCount", agentUpload.row_count());
+            response.put("agentColumnCount", agentUpload.column_count());
+        } catch (RuntimeException error) {
+            response.put("agentReady", false);
+            response.put("agentError", error.getMessage());
+        }
+
         return response;
-    }
-
-    /**
-     * Rejects AI findings whose explanation explicitly states
-     * that no data quality problem exists.
-     */
-    private boolean isExplicitlyNegative(String explanation) {
-
-        if (explanation == null || explanation.isBlank()) {
-            return true;
-        }
-
-        String text = explanation
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("\\s+", " ");
-
-        List<String> negativePhrases = List.of(
-
-                "no issue",
-                "no issues",
-                "no defect",
-                "no defects",
-                "no problem",
-                "no problems",
-
-                "no inconsistency",
-                "no inconsistencies",
-                "no consistency defect",
-
-                "no variant spellings",
-                "no spelling differences",
-                "spelling is consistent",
-
-                "no duplicates",
-                "with no duplicates",
-                "confirms uniqueness",
-
-                "no missingness",
-                "no missing values",
-
-                "no implausible values",
-                "no implausible value",
-                "no outliers",
-
-                "within the expected range",
-                "within the expected biological range",
-                "within the normal range",
-
-                "consistent with the metadata",
-                "consistent with metadata",
-
-                "no data quality issue",
-                "no data quality issues"
-        );
-
-        for (String phrase : negativePhrases) {
-            if (text.contains(phrase)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private String normalizeSeverity(String severity) {
-
-        if (severity == null) {
-            return "medium";
-        }
-
-        return switch (severity.toLowerCase(Locale.ROOT)) {
-            case "low" -> "low";
-            case "high" -> "high";
-            default -> "medium";
-        };
     }
 
     private void extractAiColumnMatches(
@@ -529,7 +442,6 @@ public class AiAnalysisService {
             JsonNode payloadSchema,
             Map<String, String> fieldByColumn
     ) {
-
         Set<String> usedFields = new HashSet<>();
 
         for (JsonNode m : raw.path("columns")) {
@@ -555,23 +467,24 @@ public class AiAnalysisService {
         }
     }
 
-
     private Map<String, Object> buildCleanResponse(
             List<RawFinding> rawFindings
     ) {
-
         Map<String, AggregatedIssue> grouped = new LinkedHashMap<>();
-
         int totalOccurrences = 0;
 
         for (RawFinding f : rawFindings) {
+
+            totalOccurrences += f.occurrences();
 
             String key = f.dimension()
                     + "|" + f.column()
                     + "|" + f.issue()
                     + "|" + f.severity()
                     + "|" + f.checkType()
-                    + (f.column() == null ? "|" + f.explanation() : "");
+                    + (f.column() == null
+                    ? "|" + f.explanation()
+                    : "");
 
             AggregatedIssue agg = grouped.computeIfAbsent(
                     key,
@@ -588,15 +501,12 @@ public class AiAnalysisService {
 
             agg.occurrences += f.occurrences();
             agg.batches.addAll(f.batches());
-            agg.detectionMethods.addAll(f.detectionMethods());
 
-            for (String evidence : f.evidence()) {
+            for (String ev : f.evidence()) {
                 if (agg.evidence.size() < 8) {
-                    agg.evidence.add(evidence);
+                    agg.evidence.add(ev);
                 }
             }
-
-            totalOccurrences += f.occurrences();
         }
 
         Map<String, Object> findingsByDimension =
@@ -622,7 +532,6 @@ public class AiAnalysisService {
                     agg.issue,
                     agg.severity,
                     agg.checkType,
-                    List.copyOf(agg.detectionMethods),
                     agg.occurrences,
                     List.copyOf(agg.batches),
                     agg.explanation,
@@ -640,13 +549,11 @@ public class AiAnalysisService {
         return response;
     }
 
-
     private List<ColumnSummary> toCompactAiProfile(
             CsvProfilerService.DatasetProfile datasetProfile,
             Map<String, String> fieldByColumn,
             JsonNode payloadSchema
     ) {
-
         List<ColumnSummary> result = new ArrayList<>();
 
         for (CsvProfilerService.ColumnProfile col :
@@ -668,7 +575,6 @@ public class AiAnalysisService {
                     ));
 
             if (sorted.size() > 10) {
-
                 sorted.stream()
                         .skip(Math.max(10, sorted.size() - 5))
                         .forEach(e -> topCounts.put(
@@ -708,7 +614,6 @@ public class AiAnalysisService {
     }
 
     private ObjectNode emptyObjectSchema() {
-
         ObjectNode empty = objectMapper.createObjectNode();
 
         empty.put("type", "object");
@@ -718,7 +623,6 @@ public class AiAnalysisService {
     }
 
     private String extractJson(String raw) {
-
         int start = raw.indexOf('{');
         int end = raw.lastIndexOf('}');
 
@@ -735,6 +639,9 @@ public class AiAnalysisService {
             JsonNode datasets,
             List<String> csvHeaders
     ) {
+        if (datasets == null || !datasets.isArray() || datasets.isEmpty()) {
+            return null;
+        }
 
         if (datasets.size() == 1) {
             return datasets.get(0);
@@ -746,7 +653,7 @@ public class AiAnalysisService {
         for (JsonNode dataset : datasets) {
 
             String normalizedDataset = dataset.toString()
-                    .toLowerCase(Locale.ROOT)
+                    .toLowerCase()
                     .replaceAll("[^a-z0-9]", "");
 
             int score = 0;
@@ -754,7 +661,7 @@ public class AiAnalysisService {
             for (String header : csvHeaders) {
 
                 String normalizedHeader = header
-                        .toLowerCase(Locale.ROOT)
+                        .toLowerCase()
                         .replaceAll("[^a-z0-9]", "");
 
                 if (normalizedHeader.length() >= 3
@@ -773,7 +680,6 @@ public class AiAnalysisService {
     }
 
     private JsonNode findPayloadSchema(JsonNode node) {
-
         if (node == null || node.isMissingNode() || node.isNull()) {
             return null;
         }
@@ -787,7 +693,6 @@ public class AiAnalysisService {
             }
 
             for (var field : node.properties()) {
-
                 JsonNode result = findPayloadSchema(field.getValue());
 
                 if (result != null) {
@@ -797,9 +702,7 @@ public class AiAnalysisService {
         }
 
         if (node.isArray()) {
-
             for (JsonNode item : node) {
-
                 JsonNode result = findPayloadSchema(item);
 
                 if (result != null) {
@@ -812,7 +715,6 @@ public class AiAnalysisService {
     }
 
     private boolean isValidPayloadSchema(JsonNode schema) {
-
         if (schema == null
                 || !schema.isObject()
                 || !"object".equals(schema.path("type").asText())) {
@@ -827,14 +729,12 @@ public class AiAnalysisService {
     private Map<String, Object> extractDatasetMetadata(
             JsonNode dataset
     ) {
-
         Map<String, Object> metadata = new LinkedHashMap<>();
 
         metadata.put("title", dataset.path("title"));
         metadata.put("description", dataset.path("description"));
         metadata.put("keyword", dataset.path("keyword"));
         metadata.put("distribution", dataset.path("distribution"));
-
         metadata.put(
                 "data_quality_assurance",
                 dataset.path("data_quality_assurance")
