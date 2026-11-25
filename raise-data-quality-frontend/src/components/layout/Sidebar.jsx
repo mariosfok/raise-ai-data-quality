@@ -1,14 +1,18 @@
 import { NavLink } from 'react-router-dom';
+import { useTheme } from '../../context/ThemeContext';
 
 const navigation = [
   { name: 'Dashboard', path: '/', icon: '⌂', end: true },
   { name: 'Datasets', path: '/datasets', icon: '▤', end: true },
   { name: 'Upload Dataset', path: '/datasets/upload', icon: '↑', end: true },
   { name: 'Quality Analysis', path: '/quality', icon: '✓' },
+  { name: 'AI Agent', path: '/agent', icon: '✦' },
   { name: 'Reports', path: '/reports', icon: '☰' },
 ];
 
 export default function Sidebar() {
+  const { theme, toggleTheme } = useTheme();
+
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -34,11 +38,25 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      <div className="sidebar-footer">
-        <div className="user-avatar">U</div>
-        <div>
-          <strong>Researcher</strong>
-          <span>Workspace</span>
+      <div className="sidebar-bottom">
+        <button
+          type="button"
+          className="theme-toggle-btn"
+          onClick={toggleTheme}
+          title="Switch color theme"
+        >
+          <span className="nav-icon">{theme === 'dark' ? '☀' : '☾'}</span>
+          <span className="nav-label">
+            {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          </span>
+        </button>
+
+        <div className="sidebar-footer">
+          <div className="user-avatar">U</div>
+          <div>
+            <strong>Researcher</strong>
+            <span>Workspace</span>
+          </div>
         </div>
       </div>
     </aside>

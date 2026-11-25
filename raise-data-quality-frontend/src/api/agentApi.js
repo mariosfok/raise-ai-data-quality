@@ -1,0 +1,91 @@
+/**
+ * API client for the Spring Boot AI Agent endpoints (/api/ai/agent/*).
+ * Vite proxies all /api requests to http://localhost:8080 (see vite.config.js).
+ */
+
+const AGENT_BASE = '/api/ai/agent';
+
+async function parseJsonResponse(response) {
+  const text = await response.text();
+  let data = null;
+
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!response.ok) {
+    const message = data?.error || data?.detail || `Request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return data;
+}
+
+/**
+ * Upload a CSV file (plus optional metadata and maDMP JSON files)
+ * to create a new AI Agent session.
+ */
+export async function uploadAgentDataset(datasetFile, metadataFile = null, madmpFile = null) {
+  const formData = new FormData();
+  formData.append('dataset', datasetFile);
+
+  if (metadataFile) {
+    formData.append('metadata', metadataFile);
+  }
+  if (madmpFile) {
+    formData.append('madmp', madmpFile);
+  }
+
+  const response = await fetch(`${AGENT_BASE}/upload`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  return parseJsonResponse(response);
+}
+
+/**
+ * Run the autonomous 3-phase Data Quality assessment for an uploaded session.
+ */
+export async function assessAgentDataset(sessionId, includeJavaHints = true) {
+  const url = `${AGENT_BASE}/assess/${encodeURIComponent(sessionId)}?includeJavaHints=${includeJavaHints}`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+  });
+
+  return parseJsonResponse(response);
+}
+
+/**
+ * Send a natural-language question to the AI Agent for an existing session.
+ */
+export async function askAgentQuestion(sessionId, question) {
+  const response = await fetch(`${AGENT_BASE}/chat`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      sessionId,
+      question,
+    }),
+  });
+
+  return parseJsonResponse(response);
+}
+
+/**
+ * Delete the dataset session from both Spring Boot and the Python agent.
+ */
+export async function deleteAgentDataset(sessionId) {
+  const response = await fetch(`${AGENT_BASE}/datasets/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+
+  return parseJsonResponse(response);
+}

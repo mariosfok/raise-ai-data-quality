@@ -218,6 +218,15 @@ export default function Datasets() {
                         Delete
                       </button>
                     </td>
+                    {dataset.analysisResult && (
+                      <button
+                        className="text-button"
+                        style={{ marginRight: '12px' }}
+                        onClick={() => navigate(`/quality?id=${dataset.id}`)}
+                      >
+                        Inspect
+                      </button>
+                    )}
                   </tr>
                 ))}
               </tbody>
