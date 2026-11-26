@@ -3,8 +3,14 @@ import {
   uploadAgentDataset,
   assessAgentDataset,
   askAgentQuestion,
+  getAgentDatasetPreview,
   deleteAgentDataset,
 } from '../api/agentApi';
+import DatasetPreviewTable from '../components/agent/DatasetPreviewTable';
+import {
+  exportAssessmentJson,
+  exportAssessmentMarkdown,
+} from '../utils/reportExport';
 import '../styles/AiAgent.css';
 
 const QUICK_PROMPTS = [
@@ -19,8 +25,9 @@ export default function AiAgent() {
   const [metadataFile, setMetadataFile] = useState(null);
   const [madmpFile, setMadmpFile] = useState(null);
 
-  // Active backend session
+  // Active backend session & preview table
   const [session, setSession] = useState(null);
+  const [preview, setPreview] = useState(null);
 
   // Autonomous assessment state
   const [includeJavaHints, setIncludeJavaHints] = useState(true);
@@ -50,6 +57,12 @@ export default function AiAgent() {
       setSession(data);
       setAssessment(null);
       setMessages([]);
+      try {
+        const previewData = await getAgentDatasetPreview(data.sessionId, 100);
+        setPreview(previewData);
+      } catch {
+        setPreview(null);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -66,6 +79,7 @@ export default function AiAgent() {
       }
     }
     setSession(null);
+    setPreview(null);
     setAssessment(null);
     setMessages([]);
     setQuestion('');
@@ -202,6 +216,14 @@ export default function AiAgent() {
         )}
       </section>
 
+      {/* CSV PREVIEW TABLE WITH HIGHLIGHTED ISSUES */}
+      {session && preview && (
+        <DatasetPreviewTable
+          preview={preview}
+          findings={assessment?.findings || []}
+        />
+      )}
+
       {/* 2. AUTONOMOUS ASSESSMENT */}
       {session && (
         <section className="agent-card">
@@ -231,6 +253,25 @@ export default function AiAgent() {
               >
                 {assessing ? 'Analyzing...' : 'Run Assessment'}
               </button>
+
+              {assessment && (
+                <>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => exportAssessmentMarkdown(assessment)}
+                  >
+                    Export Markdown
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => exportAssessmentJson(assessment)}
+                  >
+                    Export JSON
+                  </button>
+                </>
+              )}
             </div>
           </div>
 

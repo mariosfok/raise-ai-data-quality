@@ -80,6 +80,16 @@ export async function askAgentQuestion(sessionId, question) {
 }
 
 /**
+ * Fetch the first N rows (1-based row numbers) of an uploaded dataset for table preview.
+ */
+export async function getAgentDatasetPreview(sessionId, limit = 100) {
+  const url = `${AGENT_BASE}/datasets/${encodeURIComponent(sessionId)}/preview?limit=${limit}`;
+
+  const response = await fetch(url);
+  return parseJsonResponse(response);
+}
+
+/**
  * Delete the dataset session from both Spring Boot and the Python agent.
  */
 export async function deleteAgentDataset(sessionId) {
