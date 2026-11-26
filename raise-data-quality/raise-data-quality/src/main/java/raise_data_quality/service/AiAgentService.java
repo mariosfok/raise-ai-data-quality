@@ -171,6 +171,37 @@ public class AiAgentService {
     }
 
     // --------------------------------------------------
+    // DATASET PREVIEW (FOR UI TABLE HIGHLIGHTING)
+    // --------------------------------------------------
+
+    public Map<String, Object> getDatasetPreview(String sessionId, int limit) {
+        validateSession(sessionId);
+        AnalystSession session = sessionService.getSession(sessionId);
+        CsvTable table = session.getDataset();
+
+        int safeLimit = Math.max(1, Math.min(limit, 500));
+        List<List<String>> allRows = table.rows();
+        int count = Math.min(allRows.size(), safeLimit);
+
+        List<Map<String, Object>> previewRows = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            Map<String, Object> rowItem = new LinkedHashMap<>();
+            rowItem.put("rowNumber", i + 1); // 1-based to match Python agent findings
+            rowItem.put("values", allRows.get(i));
+            previewRows.add(rowItem);
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("sessionId", session.getSessionId());
+        response.put("filename", session.getFilename());
+        response.put("totalRows", allRows.size());
+        response.put("returnedRows", previewRows.size());
+        response.put("columns", table.header());
+        response.put("rows", previewRows);
+        return response;
+    }
+
+    // --------------------------------------------------
     // DELETE DATASET
     // --------------------------------------------------
 

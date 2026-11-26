@@ -72,6 +72,18 @@ public class AiAgentController {
     }
 
     // --------------------------------------------------
+    // DATASET PREVIEW (FOR UI TABLE HIGHLIGHTING)
+    // --------------------------------------------------
+
+    @GetMapping("/datasets/{sessionId}/preview")
+    public Map<String, Object> previewDataset(
+            @PathVariable String sessionId,
+            @RequestParam(value = "limit", defaultValue = "100") int limit
+    ) {
+        return aiAgentService.getDatasetPreview(sessionId, limit);
+    }
+
+    // --------------------------------------------------
     // DELETE DATASET
     // --------------------------------------------------
 
