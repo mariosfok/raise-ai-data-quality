@@ -4,7 +4,9 @@ package raise_data_quality.controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
+import raise_data_quality.service.AiAgentService;
 import raise_data_quality.service.AiAnalysisService;
 import raise_data_quality.service.CsvProfilerService;
 import raise_data_quality.service.database.ByteArrayMultipartFile;
@@ -31,17 +33,20 @@ public class DatabaseController {
     private final DatabaseDataReaderService dataReaderService;
     private final CsvProfilerService profilerService;
     private final AiAnalysisService aiAnalysisService;
+    private final AiAgentService aiAgentService;
 
     public DatabaseController(
             DatabaseMetadataService metadataService,
             DatabaseDataReaderService dataReaderService,
             CsvProfilerService profilerService,
-            AiAnalysisService aiAnalysisService
+            AiAnalysisService aiAnalysisService,
+            AiAgentService aiAgentService
     ) {
         this.metadataService = metadataService;
         this.dataReaderService = dataReaderService;
         this.profilerService = profilerService;
         this.aiAnalysisService = aiAnalysisService;
+        this.aiAgentService = aiAgentService;
     }
 
     // 1. Connect to database and retrieve metadata
@@ -148,12 +153,51 @@ public class DatabaseController {
         return response;
     }
 
+    // 4. Load a database table directly into an AI Agent session
+    @PostMapping("/upload-to-agent")
+    public Map<String, Object> uploadTableToAgent(
+            @Valid @RequestBody DatabaseConnectionRequest request,
+            @RequestParam("table") String tableName,
+            @RequestParam(value = "limit", defaultValue = "1000") Integer limit
+    ) throws SQLException, IOException {
+        if (tableName == null || tableName.isBlank()) {
+            throw new IllegalArgumentException("Table name is required.");
+        }
+
+        CsvTable table = dataReaderService.readTableAsCsvTable(request, tableName, limit);
+        if (table.header().isEmpty()) {
+            throw new IllegalArgumentException("Selected database table has no columns.");
+        }
+
+        String csvContent = dataReaderService.toCsvString(table);
+        MultipartFile datasetFile = new ByteArrayMultipartFile(
+                "dataset",
+                tableName + ".csv",
+                "text/csv",
+                csvContent.getBytes(StandardCharsets.UTF_8)
+        );
+
+        Map<String, Object> agentSession = aiAgentService.uploadDataset(datasetFile, null, null);
+
+        Map<String, Object> response = new LinkedHashMap<>(agentSession);
+        response.put("source", "DATABASE");
+        response.put("database", request.databaseName());
+        response.put("tableName", tableName);
+        return response;
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleBadRequest(
             IllegalArgumentException e
     ) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler({IllegalStateException.class, RestClientException.class})
+    public ResponseEntity<Map<String, String>> handleAgentError(Exception e) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(Map.of("error", "AI Agent failed: " + e.getMessage()));
     }
 
     @ExceptionHandler(SQLException.class)

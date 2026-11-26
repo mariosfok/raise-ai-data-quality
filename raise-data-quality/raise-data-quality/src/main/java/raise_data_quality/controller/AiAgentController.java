@@ -9,12 +9,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import raise_data_quality.service.AiAgentService;
 import raise_data_quality.service.analyst.model.ChatMessage;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 @RestController
 @RequestMapping("/api/ai/agent")
@@ -52,6 +54,37 @@ public class AiAgentController {
             @RequestParam(value = "includeJavaHints", defaultValue = "true") boolean includeJavaHints
     ) {
         return aiAgentService.assess(sessionId, includeJavaHints);
+    }
+
+    @PostMapping(
+            value = "/assess/{sessionId}/stream",
+            produces = MediaType.TEXT_EVENT_STREAM_VALUE
+    )
+    public SseEmitter assessDatasetStream(
+            @PathVariable String sessionId,
+            @RequestParam(value = "includeJavaHints", defaultValue = "true") boolean includeJavaHints
+    ) {
+        SseEmitter emitter = new SseEmitter(320_000L);
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                aiAgentService.streamAssess(sessionId, includeJavaHints, emitter);
+                emitter.complete();
+            } catch (Exception error) {
+                try {
+                    emitter.send(
+                            SseEmitter.event()
+                                    .name("error")
+                                    .data(Map.of("error", String.valueOf(error.getMessage())))
+                    );
+                } catch (Exception ignored) {
+                    // Client disconnected.
+                }
+                emitter.complete();
+            }
+        });
+
+        return emitter;
     }
 
     // --------------------------------------------------

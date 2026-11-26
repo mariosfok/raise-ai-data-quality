@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 
@@ -294,6 +295,73 @@ async def assess_dataset(session_id: str, request: AssessRequest | None = None):
             status_code=502,
             detail=f"LLM communication error: {error}",
         ) from error
+
+
+def _format_sse(event: str, data: dict[str, Any]) -> str:
+    """Format one Server-Sent Event frame."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+@app.post("/assess/{session_id}/stream")
+async def assess_dataset_stream(session_id: str, request: AssessRequest | None = None):
+    """Stream autonomous assessment progress (phases & tool calls) via SSE."""
+    session = SESSIONS.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Dataset not found for this session.")
+
+    req = request or AssessRequest()
+    if req.schema_definition is not None and session.schema_definition is None:
+        session.schema_definition = req.schema_definition
+
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+    async def on_event(event_name: str, payload: dict[str, Any]) -> None:
+        await queue.put((event_name, payload))
+
+    async def producer() -> None:
+        try:
+            result = await asyncio.wait_for(
+                run_assessment(
+                    session,
+                    dataset_profile=req.dataset_profile,
+                    data_quality_findings=req.data_quality_findings,
+                    on_event=on_event,
+                ),
+                timeout=settings.request_timeout_seconds,
+            )
+            await queue.put(("complete", result))
+        except asyncio.TimeoutError:
+            await queue.put(("error", {"error": f"Assessment timed out after {settings.request_timeout_seconds}s."}))
+        except OpenAIError as error:
+            await queue.put(("error", {"error": f"LLM communication error: {error}"}))
+        except Exception as error:
+            logger.exception("Streaming assessment failed")
+            await queue.put(("error", {"error": f"Assessment failed: {error}"}))
+        finally:
+            await queue.put(None)  # Sentinel signaling end of stream
+
+    async def event_generator():
+        yield ": connected\n\n"
+        task = asyncio.create_task(producer())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                event_name, payload = item
+                yield _format_sse(event_name, payload)
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # --------------------------------------------------

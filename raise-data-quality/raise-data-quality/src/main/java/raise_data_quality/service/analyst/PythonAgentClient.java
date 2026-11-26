@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -16,7 +17,9 @@ import raise_data_quality.quality.CsvTable;
 import raise_data_quality.service.CsvProfilerService;
 import raise_data_quality.service.analyst.model.ChatMessage;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -174,6 +177,87 @@ public class PythonAgentClient {
                     error
             );
         }
+    }
+
+    /**
+     * Streams Server-Sent Events (SSE) from Python's /assess/{sessionId}/stream
+     * into a Spring SseEmitter, forwarding each SSE frame immediately.
+     */
+    public void streamAssess(
+            String sessionId,
+            CsvProfilerService.DatasetProfile profile,
+            Map<String, Object> dataQualityFindings,
+            Map<String, Object> schemaDefinition,
+            SseEmitter emitter
+    ) throws IOException {
+        AgentAssessRequest request = new AgentAssessRequest(
+                profile,
+                dataQualityFindings,
+                schemaDefinition
+        );
+
+        String jsonBody;
+        try {
+            jsonBody = objectMapper.writeValueAsString(request);
+        } catch (JacksonException error) {
+            throw new IllegalStateException(
+                    "Could not convert assessment request to JSON.",
+                    error
+            );
+        }
+
+        restClient.post()
+                .uri("/assess/{sessionId}/stream", sessionId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(jsonBody)
+                .exchange((req, res) -> {
+                    if (res.getStatusCode().isError()) {
+                        String errBody = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8);
+                        String errJson = objectMapper.writeValueAsString(Map.of(
+                                "error",
+                                "Python AI Agent failed (" + res.getStatusCode().value() + "): " + errBody
+                        ));
+                        emitter.send(SseEmitter.event().name("error").data(errJson));
+                        return null;
+                    }
+
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(res.getBody(), StandardCharsets.UTF_8))) {
+                        String eventName = "message";
+                        StringBuilder dataBuilder = new StringBuilder();
+                        String line;
+
+                        while ((line = reader.readLine()) != null) {
+                            if (line.isEmpty()) {
+                                if (!dataBuilder.isEmpty()) {
+                                    emitter.send(
+                                            SseEmitter.event()
+                                                    .name(eventName)
+                                                    .data(dataBuilder.toString())
+                                    );
+                                    dataBuilder.setLength(0);
+                                    eventName = "message";
+                                }
+                            } else if (line.startsWith("event:")) {
+                                eventName = line.substring(6).trim();
+                            } else if (line.startsWith("data:")) {
+                                if (!dataBuilder.isEmpty()) {
+                                    dataBuilder.append('\n');
+                                }
+                                dataBuilder.append(line.substring(5).trim());
+                            }
+                        }
+
+                        if (!dataBuilder.isEmpty()) {
+                            emitter.send(
+                                    SseEmitter.event()
+                                            .name(eventName)
+                                            .data(dataBuilder.toString())
+                            );
+                        }
+                    }
+                    return null;
+                });
     }
 
     // --------------------------------------------------

@@ -15,7 +15,10 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
+
+EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 import pandas as pd
 from openai import AsyncOpenAI
@@ -174,9 +177,15 @@ async def execute_tool_cached(
     session_schema: dict[str, Any] | None,
     cache: dict[str, Any],
     trace: list[dict[str, Any]],
+    on_event: EventCallback | None = None,
 ) -> dict[str, Any]:
     """Run one tool (or reuse the cached result) and record it in the trace."""
     signature = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+    step_num = len(trace) + 1
+
+    if on_event is not None:
+        await on_event("tool_start", {"step": step_num, "tool": name, "arguments": arguments})
+
     started = time.perf_counter()
 
     if signature in cache:
@@ -197,14 +206,19 @@ async def execute_tool_cached(
             cache[signature] = result
 
     duration_ms = int((time.perf_counter() - started) * 1000)
-    trace.append({
-        "step": len(trace) + 1,
+    entry = {
+        "step": step_num,
         "tool": name,
         "arguments": arguments,
         "status": status,
         "duration_ms": duration_ms,
-    })
+    }
+    trace.append(entry)
     logger.info("tool=%s status=%s duration_ms=%d", name, status, duration_ms)
+
+    if on_event is not None:
+        await on_event("tool_done", entry)
+
     return result
 
 
@@ -226,6 +240,7 @@ async def run_tool_loop(
     cache: dict[str, Any],
     trace: list[dict[str, Any]],
     max_iterations: int,
+    on_event: EventCallback | None = None,
 ) -> str:
     """Let the LLM call tools until it gives a text answer. Mutates `messages`."""
     called_this_turn: set[str] = set()
@@ -259,7 +274,9 @@ async def run_tool_loop(
                     }
                 else:
                     called_this_turn.add(signature)
-                    result = await execute_tool_cached(name, arguments, df, session_schema, cache, trace)
+                    result = await execute_tool_cached(
+                        name, arguments, df, session_schema, cache, trace, on_event=on_event
+                    )
 
             messages.append({
                 "role": "tool",

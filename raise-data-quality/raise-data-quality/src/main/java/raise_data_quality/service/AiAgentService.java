@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -140,6 +141,23 @@ public class AiAgentService {
                 session.getProfile(),
                 includeJavaHints ? session.getDataQualityFindings() : null,
                 session.getSchemaDefinition()
+        );
+    }
+
+    public void streamAssess(
+            String sessionId,
+            boolean includeJavaHints,
+            SseEmitter emitter
+    ) throws IOException {
+        validateSession(sessionId);
+        AnalystSession session = sessionService.getSession(sessionId);
+
+        pythonAgentClient.streamAssess(
+                session.getSessionId(),
+                session.getProfile(),
+                includeJavaHints ? session.getDataQualityFindings() : null,
+                session.getSchemaDefinition(),
+                emitter
         );
     }
 

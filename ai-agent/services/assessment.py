@@ -23,6 +23,7 @@ from openai import BadRequestError
 
 from config import settings
 from services.llm_client import (
+    EventCallback,
     _create_completion,
     build_context_messages,
     execute_tool_cached,
@@ -266,18 +267,27 @@ async def run_assessment(
     *,
     dataset_profile: dict[str, Any] | None = None,
     data_quality_findings: dict[str, Any] | None = None,
+    on_event: EventCallback | None = None,
 ) -> dict[str, Any]:
+    async def emit(event_name: str, payload: dict[str, Any]) -> None:
+        if on_event is not None:
+            await on_event(event_name, payload)
+
     df = session.dataframe
     schema = session.schema_definition
     trace: list[dict[str, Any]] = []
     started = time.perf_counter()
 
     # ---- Phase 1: baseline ----
+    await emit("phase", {"phase": "baseline", "message": "Running baseline data quality checks..."})
     baseline: dict[str, Any] = {}
     for name, args in baseline_plan(has_schema=schema is not None):
-        baseline[name] = await execute_tool_cached(name, args, df, schema, session.tool_cache, trace)
+        baseline[name] = await execute_tool_cached(
+            name, args, df, schema, session.tool_cache, trace, on_event=on_event
+        )
 
     # ---- Phase 2: investigation ----
+    await emit("phase", {"phase": "investigation", "message": "AI Agent is investigating anomalies..."})
     messages = build_context_messages(
         ASSESS_SYSTEM_PROMPT,
         dataset_profile=dataset_profile,
@@ -307,9 +317,11 @@ async def run_assessment(
         cache=session.tool_cache,
         trace=trace,
         max_iterations=settings.assess_max_tool_iterations,
+        on_event=on_event,
     )
 
     # ---- Phase 3: structured report + verification ----
+    await emit("phase", {"phase": "report", "message": "Generating structured JSON report..."})
     messages.append({"role": "assistant", "content": notes})
     messages.append({
         "role": "user",
@@ -325,6 +337,7 @@ async def run_assessment(
     })
     raw_report = await request_report(messages)
 
+    await emit("phase", {"phase": "verifying", "message": "Verifying findings against CSV rows..."})
     try:
         report = parse_report(raw_report)
     except (ValueError, json.JSONDecodeError) as error:

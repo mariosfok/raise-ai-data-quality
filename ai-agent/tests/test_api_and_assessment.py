@@ -101,3 +101,47 @@ def test_assess_endpoint_with_mocked_llm():
     assert len(body["findings"]) == 1
     assert body["findings"][0]["verification"] == "verified"
     assert len(body["tool_trace"]) >= 4  # baseline tools ran
+
+
+def test_assess_stream_endpoint_emits_sse_events():
+    _reset_sessions()
+
+    client.post(
+        "/datasets",
+        json={
+            "session_id": "stream-1",
+            "filename": "people.csv",
+            "columns": ["id", "age"],
+            "rows": [["1", "30"], ["2", ""]],
+        },
+    )
+
+    fake_report = json.dumps({
+        "summary": "Found one missing value in age.",
+        "findings": [
+            {
+                "dimension": "completeness",
+                "column": "age",
+                "issue": "Missing age value",
+                "severity": "medium",
+                "rows": [2],
+                "evidence": [""],
+                "explanation": "Row 2 has no age value.",
+                "recommendation": "Fill or review row 2.",
+                "source_tool": "assess_data_quality",
+            }
+        ],
+    })
+
+    with (
+        patch("services.assessment.run_tool_loop", new=AsyncMock(return_value="notes")),
+        patch("services.assessment.request_report", new=AsyncMock(return_value=fake_report)),
+    ):
+        res = client.post("/assess/stream-1/stream", json={})
+
+    assert res.status_code == 200
+    assert "text/event-stream" in res.headers["content-type"]
+    text = res.text
+    assert "event: phase" in text
+    assert "event: tool_done" in text
+    assert "event: complete" in text
