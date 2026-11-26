@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   uploadAgentDataset,
-  assessAgentDataset,
+  assessAgentDatasetStream,
   askAgentQuestion,
   getAgentDatasetPreview,
+  connectDatabase,
+  uploadDatabaseTableToAgent,
   deleteAgentDataset,
 } from '../api/agentApi';
 import DatasetPreviewTable from '../components/agent/DatasetPreviewTable';
@@ -20,10 +22,28 @@ const QUICK_PROMPTS = [
 ];
 
 export default function AiAgent() {
+  // Source mode: "csv" or "database"
+  const [sourceMode, setSourceMode] = useState('csv');
+
   // File inputs
   const [csvFile, setCsvFile] = useState(null);
   const [metadataFile, setMetadataFile] = useState(null);
   const [madmpFile, setMadmpFile] = useState(null);
+
+  // Database import state
+  const [dbConfig, setDbConfig] = useState({
+    dbType: 'postgresql',
+    host: 'localhost',
+    port: 5432,
+    databaseName: '',
+    schema: 'public',
+    username: 'postgres',
+    password: '',
+  });
+  const [dbConnecting, setDbConnecting] = useState(false);
+  const [dbInfo, setDbInfo] = useState(null);
+  const [selectedTable, setSelectedTable] = useState('');
+  const [rowLimit, setRowLimit] = useState(1000);
 
   // Active backend session & preview table
   const [session, setSession] = useState(null);
@@ -32,6 +52,8 @@ export default function AiAgent() {
   // Autonomous assessment state
   const [includeJavaHints, setIncludeJavaHints] = useState(true);
   const [assessment, setAssessment] = useState(null);
+  const [livePhase, setLivePhase] = useState('');
+  const [liveSteps, setLiveSteps] = useState([]);
 
   // Chat state
   const [messages, setMessages] = useState([]);
@@ -70,6 +92,70 @@ export default function AiAgent() {
     }
   }
 
+  async function handleDbConnect(event) {
+    event.preventDefault();
+    setError('');
+    setDbConnecting(true);
+    setDbInfo(null);
+    setSelectedTable('');
+
+    try {
+      const payload = {
+        ...dbConfig,
+        port: dbConfig.port ? Number(dbConfig.port) : null,
+      };
+      const result = await connectDatabase(payload);
+      setDbInfo(result);
+      if (result.tables?.length > 0) {
+        setSelectedTable(result.tables[0].tableName);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDbConnecting(false);
+    }
+  }
+
+  async function handleDbUpload() {
+    if (!selectedTable) {
+      setError('Please select a database table first.');
+      return;
+    }
+
+    setError('');
+    setUploading(true);
+    try {
+      const payload = {
+        ...dbConfig,
+        port: dbConfig.port ? Number(dbConfig.port) : null,
+      };
+      const data = await uploadDatabaseTableToAgent(payload, selectedTable, Number(rowLimit) || 1000);
+      setSession(data);
+      setAssessment(null);
+      setMessages([]);
+      try {
+        const previewData = await getAgentDatasetPreview(data.sessionId, 100);
+        setPreview(previewData);
+      } catch {
+        setPreview(null);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handleDbTypeChange(newType) {
+    const defaultPort = newType === 'postgresql' ? 5432 : newType === 'sqlite' ? '' : 3306;
+    setDbConfig((prev) => ({
+      ...prev,
+      dbType: newType,
+      port: defaultPort,
+      schema: newType === 'postgresql' ? 'public' : '',
+    }));
+  }
+
   async function handleResetSession() {
     if (session?.sessionId) {
       try {
@@ -81,6 +167,8 @@ export default function AiAgent() {
     setSession(null);
     setPreview(null);
     setAssessment(null);
+    setLivePhase('');
+    setLiveSteps([]);
     setMessages([]);
     setQuestion('');
     setError('');
@@ -91,11 +179,42 @@ export default function AiAgent() {
 
     setError('');
     setAssessing(true);
+    setAssessment(null);
+    setLivePhase('Connecting to AI Agent stream...');
+    setLiveSteps([]);
+
     try {
-      const report = await assessAgentDataset(session.sessionId, includeJavaHints);
+      const report = await assessAgentDatasetStream(
+        session.sessionId,
+        includeJavaHints,
+        (eventName, payload) => {
+          if (eventName === 'phase') {
+            setLivePhase(payload.message || payload.phase);
+          } else if (eventName === 'tool_start') {
+            setLiveSteps((prev) => [
+              ...prev,
+              {
+                step: payload.step,
+                tool: payload.tool,
+                arguments: payload.arguments,
+                status: 'running',
+                duration_ms: null,
+              },
+            ]);
+          } else if (eventName === 'tool_done') {
+            setLiveSteps((prev) => {
+              const exists = prev.some((s) => s.step === payload.step);
+              if (!exists) return [...prev, payload];
+              return prev.map((s) => (s.step === payload.step ? payload : s));
+            });
+          }
+        },
+      );
       setAssessment(report);
+      setLivePhase('');
     } catch (err) {
       setError(err.message);
+      setLivePhase('');
     } finally {
       setAssessing(false);
     }
@@ -164,44 +283,220 @@ export default function AiAgent() {
         </div>
 
         {!session ? (
-          <form onSubmit={handleUpload}>
-            <div className="agent-upload-grid">
-              <label className="agent-file-field">
-                Dataset CSV (required)
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-                />
-              </label>
-
-              <label className="agent-file-field">
-                Metadata JSON (optional)
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={(e) => setMetadataFile(e.target.files?.[0] || null)}
-                />
-              </label>
-
-              <label className="agent-file-field">
-                maDMP / Schema JSON (optional)
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={(e) => setMadmpFile(e.target.files?.[0] || null)}
-                />
-              </label>
+          <div>
+            <div className="agent-source-tabs">
+              <button
+                type="button"
+                className={`agent-tab-btn ${sourceMode === 'csv' ? 'active' : ''}`}
+                onClick={() => {
+                  setSourceMode('csv');
+                  setError('');
+                }}
+              >
+                Upload CSV File
+              </button>
+              <button
+                type="button"
+                className={`agent-tab-btn ${sourceMode === 'database' ? 'active' : ''}`}
+                onClick={() => {
+                  setSourceMode('database');
+                  setError('');
+                }}
+              >
+                Import from Database
+              </button>
             </div>
 
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={uploading || !csvFile}
-            >
-              {uploading ? 'Uploading...' : 'Upload to AI Agent'}
-            </button>
-          </form>
+            {sourceMode === 'csv' ? (
+              <form onSubmit={handleUpload}>
+                <div className="agent-upload-grid">
+                  <label className="agent-file-field">
+                    Dataset CSV (required)
+                    <input
+                      type="file"
+                      accept=".csv"
+                      onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+
+                  <label className="agent-file-field">
+                    Metadata JSON (optional)
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => setMetadataFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+
+                  <label className="agent-file-field">
+                    maDMP / Schema JSON (optional)
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => setMadmpFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={uploading || !csvFile}
+                >
+                  {uploading ? 'Uploading...' : 'Upload to AI Agent'}
+                </button>
+              </form>
+            ) : (
+              <div className="agent-db-panel">
+                <form onSubmit={handleDbConnect}>
+                  <div className="agent-db-grid">
+                    <label className="agent-file-field">
+                      Database Type
+                      <select
+                        className="agent-text-input"
+                        value={dbConfig.dbType}
+                        onChange={(e) => handleDbTypeChange(e.target.value)}
+                      >
+                        <option value="postgresql">PostgreSQL</option>
+                        <option value="mysql">MySQL</option>
+                        <option value="mariadb">MariaDB</option>
+                        <option value="sqlite">SQLite</option>
+                      </select>
+                    </label>
+
+                    {dbConfig.dbType !== 'sqlite' && (
+                      <>
+                        <label className="agent-file-field">
+                          Host
+                          <input
+                            type="text"
+                            className="agent-text-input"
+                            value={dbConfig.host}
+                            onChange={(e) => setDbConfig({ ...dbConfig, host: e.target.value })}
+                            placeholder="localhost"
+                          />
+                        </label>
+
+                        <label className="agent-file-field">
+                          Port
+                          <input
+                            type="number"
+                            className="agent-text-input"
+                            value={dbConfig.port}
+                            onChange={(e) => setDbConfig({ ...dbConfig, port: e.target.value })}
+                          />
+                        </label>
+                      </>
+                    )}
+
+                    <label className="agent-file-field">
+                      {dbConfig.dbType === 'sqlite' ? 'SQLite File Path' : 'Database Name'}
+                      <input
+                        type="text"
+                        className="agent-text-input"
+                        value={dbConfig.databaseName}
+                        onChange={(e) => setDbConfig({ ...dbConfig, databaseName: e.target.value })}
+                        placeholder={dbConfig.dbType === 'sqlite' ? 'C:/data/sample.db' : 'research_db'}
+                        required
+                      />
+                    </label>
+
+                    {dbConfig.dbType === 'postgresql' && (
+                      <label className="agent-file-field">
+                        Schema (optional)
+                        <input
+                          type="text"
+                          className="agent-text-input"
+                          value={dbConfig.schema}
+                          onChange={(e) => setDbConfig({ ...dbConfig, schema: e.target.value })}
+                          placeholder="public"
+                        />
+                      </label>
+                    )}
+
+                    <label className="agent-file-field">
+                      Username
+                      <input
+                        type="text"
+                        className="agent-text-input"
+                        value={dbConfig.username}
+                        onChange={(e) => setDbConfig({ ...dbConfig, username: e.target.value })}
+                        required
+                      />
+                    </label>
+
+                    <label className="agent-file-field">
+                      Password
+                      <input
+                        type="password"
+                        className="agent-text-input"
+                        value={dbConfig.password}
+                        onChange={(e) => setDbConfig({ ...dbConfig, password: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="secondary-button"
+                    disabled={dbConnecting}
+                  >
+                    {dbConnecting ? 'Connecting...' : 'Connect & List Tables'}
+                  </button>
+                </form>
+
+                {dbInfo && (
+                  <div className="agent-db-tables-box">
+                    <div className="agent-pill verified">
+                      Connected: {dbInfo.databaseProductName} ({dbInfo.tables?.length || 0} tables)
+                    </div>
+
+                    {dbInfo.tables?.length > 0 ? (
+                      <div className="agent-db-load-row">
+                        <label className="agent-file-field">
+                          Select Table
+                          <select
+                            className="agent-text-input"
+                            value={selectedTable}
+                            onChange={(e) => setSelectedTable(e.target.value)}
+                          >
+                            {dbInfo.tables.map((t) => (
+                              <option key={t.tableName} value={t.tableName}>
+                                {t.tableName} ({t.columns?.length || 0} cols)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="agent-file-field">
+                          Row Limit
+                          <input
+                            type="number"
+                            className="agent-text-input"
+                            min="1"
+                            max="50000"
+                            value={rowLimit}
+                            onChange={(e) => setRowLimit(e.target.value)}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={handleDbUpload}
+                          disabled={uploading || !selectedTable}
+                        >
+                          {uploading ? 'Loading Table...' : 'Load Table to AI Agent'}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="agent-muted">No tables found in this database/schema.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="agent-session-bar">
             <div className="agent-session-meta">
@@ -276,9 +571,28 @@ export default function AiAgent() {
           </div>
 
           {assessing && (
-            <p className="agent-muted">
-              The local AI Agent is executing analysis tools and building the report (this may take 30–80 seconds)...
-            </p>
+            <div className="agent-live-feed">
+              <div className="agent-live-phase">
+                <span className="agent-pulse-dot" />
+                <span>{livePhase || 'Running autonomous assessment...'}</span>
+              </div>
+              {liveSteps.length > 0 && (
+                <div className="agent-trace-list">
+                  {liveSteps.map((step) => (
+                    <div
+                      key={step.step}
+                      className={`agent-trace-item live-step-${step.status}`}
+                    >
+                      {step.status === 'running' ? '⟳' : step.status === 'error' ? '✕' : '✓'}{' '}
+                      #{step.step} {step.tool}({JSON.stringify(step.arguments)})
+                      {step.duration_ms != null
+                        ? ` — ${step.status} (${step.duration_ms}ms)`
+                        : ' — running...'}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {assessment && (

@@ -56,7 +56,8 @@ export default function DatasetPreviewTable({ preview, findings = [] }) {
             Showing {visibleRows.length} of {preview.returnedRows} loaded rows
             {preview.totalRows > preview.returnedRows
               ? ` (total in file: ${preview.totalRows})`
-              : ''}.
+              : ''}
+            .
             {issueRows.size > 0
               ? ' Highlighted cells mark issues detected by the AI Agent — hover for details.'
               : ''}
@@ -88,7 +89,10 @@ export default function DatasetPreviewTable({ preview, findings = [] }) {
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={preview.columns.length + 1} className="agent-muted">
+                <td
+                  colSpan={preview.columns.length + 1}
+                  className="agent-muted"
+                >
                   No rows match the current filter.
                 </td>
               </tr>
@@ -117,11 +121,7 @@ export default function DatasetPreviewTable({ preview, findings = [] }) {
                         : undefined;
 
                       return (
-                        <td
-                          key={col}
-                          className={severityClass}
-                          title={tooltip}
-                        >
+                        <td key={col} className={severityClass} title={tooltip}>
                           {rawVal === '' ? (
                             <span className="agent-empty-cell">empty</span>
                           ) : (
