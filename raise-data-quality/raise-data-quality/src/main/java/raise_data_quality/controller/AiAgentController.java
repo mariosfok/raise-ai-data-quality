@@ -11,9 +11,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 
 import raise_data_quality.service.AiAgentService;
-import raise_data_quality.service.analyst.model.ChatMessage;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -64,10 +62,10 @@ public class AiAgentController {
             throw new IllegalArgumentException("Request body is required.");
         }
 
+        // Conversation history is managed server-side in AnalystSession
         return aiAgentService.ask(
                 request.sessionId(),
-                request.question(),
-                request.history()
+                request.question()
         );
     }
 
@@ -122,8 +120,6 @@ public class AiAgentController {
             @JsonAlias("session_id")
             String sessionId,
 
-            String question,
-
-            List<ChatMessage> history
+            String question
     ) {}
 }

@@ -87,15 +87,6 @@ public class PythonAgentClient {
 
     public AgentDatasetResponse uploadDataset(
             String sessionId,
-            String filename,
-            CsvTable dataset,
-            Map<String, Object> metadata
-    ) {
-        return uploadDataset(sessionId, filename, dataset, metadata, null);
-    }
-
-    public AgentDatasetResponse uploadDataset(
-            String sessionId,
             MultipartFile datasetFile
     ) {
         try {
@@ -225,15 +216,6 @@ public class PythonAgentClient {
                     error
             );
         }
-    }
-
-    public String ask(
-            String sessionId,
-            String question,
-            CsvProfilerService.DatasetProfile profile,
-            List<ChatMessage> history
-    ) {
-        return askDetailed(sessionId, question, profile, null, null, history).answer();
     }
 
     // --------------------------------------------------

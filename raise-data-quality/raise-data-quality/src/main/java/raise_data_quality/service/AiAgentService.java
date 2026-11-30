@@ -9,7 +9,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import raise_data_quality.quality.CsvTable;
-import raise_data_quality.service.analyst.AnalystChatService;
 import raise_data_quality.service.analyst.AnalystSessionService;
 import raise_data_quality.service.analyst.PythonAgentClient;
 import raise_data_quality.service.analyst.model.AnalystSession;
@@ -31,20 +30,17 @@ public class AiAgentService {
 
     private final PythonAgentClient pythonAgentClient;
     private final AnalystSessionService sessionService;
-    private final AnalystChatService chatService;
     private final DataQualityChecker dataQualityChecker;
     private final ObjectMapper objectMapper;
 
     public AiAgentService(
             PythonAgentClient pythonAgentClient,
             AnalystSessionService sessionService,
-            AnalystChatService chatService,
             DataQualityChecker dataQualityChecker,
             ObjectMapper objectMapper
     ) {
         this.pythonAgentClient = pythonAgentClient;
         this.sessionService = sessionService;
-        this.chatService = chatService;
         this.dataQualityChecker = dataQualityChecker;
         this.objectMapper = objectMapper;
     }
@@ -123,10 +119,6 @@ public class AiAgentService {
         }
     }
 
-    public Map<String, Object> uploadDataset(MultipartFile file, MultipartFile metadataFile) {
-        return uploadDataset(file, metadataFile, null);
-    }
-
     // --------------------------------------------------
     // AUTONOMOUS DATA QUALITY ASSESSMENT
     // --------------------------------------------------
@@ -147,18 +139,27 @@ public class AiAgentService {
     // CHAT WITH AI AGENT
     // --------------------------------------------------
 
-    public Map<String, Object> ask(
-            String sessionId,
-            String question,
-            List<ChatMessage> clientHistory
-    ) {
+    public Map<String, Object> ask(String sessionId, String question) {
         validateSession(sessionId);
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("Question cannot be empty.");
         }
 
         AnalystSession session = sessionService.getSession(sessionId);
-        PythonAgentClient.AgentChatResponse chatResponse = chatService.askDetailed(session, question);
+
+        // Send the question along with session context and previous chat history to Python
+        PythonAgentClient.AgentChatResponse chatResponse = pythonAgentClient.askDetailed(
+                session.getSessionId(),
+                question,
+                session.getProfile(),
+                session.getDataQualityFindings(),
+                session.getSchemaDefinition(),
+                session.getHistory()
+        );
+
+        // Save both the user's question and the agent's answer only after Python succeeds
+        session.addMessage(new ChatMessage("user", question));
+        session.addMessage(new ChatMessage("assistant", chatResponse.answer()));
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("sessionId", session.getSessionId());
