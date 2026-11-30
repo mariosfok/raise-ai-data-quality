@@ -133,3 +133,41 @@ def test_detect_pii_clean_dataset_has_no_findings():
     assert result["pii_detected"] is False
     assert result["flagged_columns_count"] == 0
     assert result["findings"] == []
+
+
+def test_check_fair_metadata_detects_missing_fields_and_column_mismatch():
+    df = pd.DataFrame({
+        "Id": ["1", "2"],
+        "Temperature": ["22.5", "23.1"],
+        "ExtraCol": ["a", "b"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    metadata = {
+        "title": "Lab Measurements",
+        "description": "Temperature readings.",
+        "units": "Celsius",
+        "columns": {
+            "Id": "Sample identifier",
+            "Temperature": "Temperature in C",
+            "GhostColumn": "Documented column that does not exist in CSV",
+        },
+    }
+
+    result = execute_analysis_tool("check_fair_metadata", {}, df, session_metadata=metadata)
+    assert result["metadata_present"] is True
+    assert "title" in result["present_fair_fields"]
+    assert "license" in result["missing_fair_fields"]
+    assert result["undocumented_csv_columns"] == ["ExtraCol"]
+    assert result["documented_but_missing_in_csv"] == ["GhostColumn"]
+
+
+def test_check_fair_metadata_without_metadata_or_schema():
+    df = pd.DataFrame({"a": ["1", "2"]})
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    result = execute_analysis_tool("check_fair_metadata", {}, df)
+    assert result["metadata_present"] is False
+    assert result["schema_present"] is False
+    assert result["undocumented_csv_columns"] == ["a"]
+    assert result["issues"][0]["issue"] == "missing_fair_metadata"

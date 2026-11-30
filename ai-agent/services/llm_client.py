@@ -174,6 +174,7 @@ async def execute_tool_cached(
     session_schema: dict[str, Any] | None,
     cache: dict[str, Any],
     trace: list[dict[str, Any]],
+    session_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run one tool (or reuse the cached result) and record it in the trace."""
     signature = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
@@ -191,6 +192,7 @@ async def execute_tool_cached(
             arguments=arguments,
             df=df,
             session_schema=session_schema,
+            session_metadata=session_metadata,
         )
         status = "error" if isinstance(result, dict) and "error" in result else "ok"
         if status == "ok":
@@ -226,6 +228,7 @@ async def run_tool_loop(
     cache: dict[str, Any],
     trace: list[dict[str, Any]],
     max_iterations: int,
+    session_metadata: dict[str, Any] | None = None,
 ) -> str:
     """Let the LLM call tools until it gives a text answer. Mutates `messages`."""
     called_this_turn: set[str] = set()
@@ -259,7 +262,10 @@ async def run_tool_loop(
                     }
                 else:
                     called_this_turn.add(signature)
-                    result = await execute_tool_cached(name, arguments, df, session_schema, cache, trace)
+                    result = await execute_tool_cached(
+                        name, arguments, df, session_schema, cache, trace,
+                        session_metadata=session_metadata,
+                    )
 
             messages.append({
                 "role": "tool",
@@ -318,6 +324,7 @@ async def ask_llm(
         cache=cache,
         trace=trace,
         max_iterations=settings.chat_max_tool_iterations,
+        session_metadata=metadata,
     )
 
     elapsed = round(time.perf_counter() - started, 2)

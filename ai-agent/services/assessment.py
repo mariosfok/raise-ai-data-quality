@@ -96,6 +96,7 @@ def baseline_plan(has_schema: bool) -> list[tuple[str, dict[str, Any]]]:
         ("detect_duplicates", {}),
         ("detect_suspicious_relationships", {}),
         ("detect_pii", {}),
+        ("check_fair_metadata", {}),
     ]
     if has_schema:
         plan.append(("validate_schema", {}))
@@ -277,7 +278,10 @@ async def run_assessment(
     # ---- Phase 1: baseline ----
     baseline: dict[str, Any] = {}
     for name, args in baseline_plan(has_schema=schema is not None):
-        baseline[name] = await execute_tool_cached(name, args, df, schema, session.tool_cache, trace)
+        baseline[name] = await execute_tool_cached(
+            name, args, df, schema, session.tool_cache, trace,
+            session_metadata=session.metadata,
+        )
 
     # ---- Phase 2: investigation ----
     messages = build_context_messages(
@@ -309,6 +313,7 @@ async def run_assessment(
         cache=session.tool_cache,
         trace=trace,
         max_iterations=settings.assess_max_tool_iterations,
+        session_metadata=session.metadata,
     )
 
     # ---- Phase 3: structured report + verification ----

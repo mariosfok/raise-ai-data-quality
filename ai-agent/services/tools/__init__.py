@@ -4,7 +4,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from . import anomalies, cleaning, privacy, profiling, quality, statistics, support
+from . import anomalies, cleaning, fair, privacy, profiling, quality, statistics, support
 from .core import to_json_safe
 
 # --------------------------------------------------
@@ -158,6 +158,21 @@ ANALYSIS_TOOLS: list[dict[str, Any]] = [
                         "description": "Optional list of columns to scan. Omit to scan up to the first 60 columns.",
                     }
                 },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_fair_metadata",
+            "description": (
+                "Check FAIR metadata completeness (title, description, keywords, license, contact/creator, units) "
+                "and verify that CSV columns match the columns documented in the uploaded metadata and maDMP schema."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
                 "required": [],
             },
         },
@@ -441,11 +456,12 @@ TOOL_REGISTRY: dict[str, Callable[..., dict[str, Any]]] = {
     "dataset_overview": profiling.dataset_overview,
     "profile_columns": profiling.profile_columns,
     "get_value_distribution": profiling.get_value_distribution,
-    # B. Data Quality & Privacy
+    # B. Data Quality, Privacy & FAIR
     "assess_data_quality": quality.assess_data_quality,
     "detect_duplicates": quality.detect_duplicates,
     "validate_schema": quality.validate_schema,
     "detect_pii": privacy.detect_pii,
+    "check_fair_metadata": fair.check_fair_metadata,
     # C. Statistical Analysis
     "compute_statistics": statistics.compute_statistics,
     "analyze_correlations": statistics.analyze_correlations,
@@ -469,6 +485,7 @@ def execute_analysis_tool(
     arguments: dict[str, Any],
     df: pd.DataFrame,
     session_schema: dict[str, Any] | None = None,
+    session_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate and execute a registered analysis tool safely without mutating df."""
     tool = TOOL_REGISTRY.get(name)
@@ -481,6 +498,11 @@ def execute_analysis_tool(
     safe_args = dict(arguments)
     if name == "validate_schema" and not safe_args.get("schema") and session_schema:
         safe_args["schema"] = session_schema
+    if name == "check_fair_metadata":
+        if not safe_args.get("metadata") and session_metadata:
+            safe_args["metadata"] = session_metadata
+        if not safe_args.get("schema") and session_schema:
+            safe_args["schema"] = session_schema
 
     try:
         raw_result = tool(df, **safe_args)
