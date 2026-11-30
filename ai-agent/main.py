@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import logging
 from typing import Any, Literal
 
 import pandas as pd
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
@@ -123,18 +122,6 @@ def _store_dataframe(
     }
 
 
-def _parse_optional_json(raw: str | None, field_name: str) -> dict[str, Any] | None:
-    if raw is None or not raw.strip():
-        return None
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON in '{field_name}': {error}")
-    if not isinstance(parsed, dict):
-        raise HTTPException(status_code=400, detail=f"'{field_name}' must be a JSON object.")
-    return parsed
-
-
 # --------------------------------------------------
 # HEALTH
 # --------------------------------------------------
@@ -180,48 +167,6 @@ async def upload_dataset(request: DatasetUploadRequest):
         df=df,
         schema_definition=request.schema_definition,
         metadata=request.metadata,
-    )
-
-
-@app.post("/datasets/upload")
-async def upload_dataset_csv(
-    session_id: str = Form(...),
-    file: UploadFile = File(...),
-    metadata: str | None = Form(None),
-    schema_definition: str | None = Form(None),
-):
-    """Upload a raw CSV file directly (more efficient for larger datasets)."""
-    sid = session_id.strip()
-    if not sid:
-        raise HTTPException(status_code=400, detail="Session ID cannot be empty.")
-
-    filename = (file.filename or "dataset.csv").strip()
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
-
-    try:
-        df = pd.read_csv(io.BytesIO(raw_bytes), dtype=str, keep_default_na=False)
-    except Exception as error:
-        raise HTTPException(status_code=400, detail=f"Could not parse CSV: {error}")
-
-    if df.columns.empty:
-        raise HTTPException(status_code=400, detail="Dataset must contain columns.")
-
-    # Strip UTF-8 BOM and whitespace from column names.
-    df.columns = [str(c).lstrip("\ufeff").strip() for c in df.columns]
-    if len(set(df.columns)) != len(df.columns):
-        raise HTTPException(status_code=400, detail="Dataset contains duplicate column names.")
-
-    parsed_metadata = _parse_optional_json(metadata, "metadata")
-    parsed_schema = _parse_optional_json(schema_definition, "schema_definition")
-
-    return _store_dataframe(
-        session_id=sid,
-        filename=filename,
-        df=df,
-        schema_definition=parsed_schema,
-        metadata=parsed_metadata,
     )
 
 

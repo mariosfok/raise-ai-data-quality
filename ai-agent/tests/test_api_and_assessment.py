@@ -45,20 +45,6 @@ def test_health_and_json_dataset_lifecycle():
     assert deleted.json()["deleted"] is True
 
 
-def test_multipart_csv_upload():
-    _reset_sessions()
-
-    csv_bytes = b"id,age\n1,30\n2,\n"
-    res = client.post(
-        "/datasets/upload",
-        data={"session_id": "csv-1"},
-        files={"file": ("people.csv", csv_bytes, "text/csv")},
-    )
-    assert res.status_code == 200
-    assert res.json()["row_count"] == 2
-    assert res.json()["column_count"] == 2
-
-
 def test_assess_endpoint_with_mocked_llm():
     _reset_sessions()
 

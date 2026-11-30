@@ -12,9 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import raise_data_quality.service.AiAgentService;
-import raise_data_quality.service.analyst.model.ChatMessage;
 
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -97,10 +95,10 @@ public class AiAgentController {
             throw new IllegalArgumentException("Request body is required.");
         }
 
+        // Conversation history is managed server-side in AnalystSession
         return aiAgentService.ask(
                 request.sessionId(),
-                request.question(),
-                request.history()
+                request.question()
         );
     }
 
@@ -155,8 +153,6 @@ public class AiAgentController {
             @JsonAlias("session_id")
             String sessionId,
 
-            String question,
-
-            List<ChatMessage> history
+            String question
     ) {}
 }
