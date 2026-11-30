@@ -171,3 +171,31 @@ def test_check_fair_metadata_without_metadata_or_schema():
     assert result["schema_present"] is False
     assert result["undocumented_csv_columns"] == ["a"]
     assert result["issues"][0]["issue"] == "missing_fair_metadata"
+
+
+def test_check_temporal_consistency_detects_formats_future_and_inverted_ranges():
+    df = pd.DataFrame({
+        "start_date": ["01/05/2024", "2024-06-15", "2024-07-10"],
+        "end_date": ["2024-05-10", "2024-05-01", "2099-01-01"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    result = execute_analysis_tool("check_temporal_consistency", {}, df)
+    assert result["temporal_issues_found"] is True
+    issue_names = {item["issue"] for item in result["issues"]}
+    assert "mixed_date_formats" in issue_names
+    assert "implausible_or_future_dates" in issue_names
+    assert "inverted_date_range" in issue_names
+
+
+def test_check_temporal_consistency_clean_dates():
+    df = pd.DataFrame({
+        "start_date": ["2024-01-01", "2024-02-01"],
+        "end_date": ["2024-01-15", "2024-02-20"],
+        "value": ["10", "20"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    result = execute_analysis_tool("check_temporal_consistency", {}, df)
+    assert result["temporal_issues_found"] is False
+    assert result["issues"] == []

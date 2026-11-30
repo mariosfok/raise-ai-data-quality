@@ -4,7 +4,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from . import anomalies, cleaning, fair, privacy, profiling, quality, statistics, support
+from . import anomalies, cleaning, fair, privacy, profiling, quality, statistics, support, temporal
 from .core import to_json_safe
 
 # --------------------------------------------------
@@ -173,6 +173,27 @@ ANALYSIS_TOOLS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_temporal_consistency",
+            "description": (
+                "Check date and timestamp columns for mixed date formats, implausible or far-future years, "
+                "and inverted date ranges across start/end column pairs (e.g. end_date < start_date)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "columns": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of columns to check. Omit to scan up to the first 60 columns.",
+                    }
+                },
                 "required": [],
             },
         },
@@ -462,6 +483,7 @@ TOOL_REGISTRY: dict[str, Callable[..., dict[str, Any]]] = {
     "validate_schema": quality.validate_schema,
     "detect_pii": privacy.detect_pii,
     "check_fair_metadata": fair.check_fair_metadata,
+    "check_temporal_consistency": temporal.check_temporal_consistency,
     # C. Statistical Analysis
     "compute_statistics": statistics.compute_statistics,
     "analyze_correlations": statistics.analyze_correlations,

@@ -97,6 +97,7 @@ def baseline_plan(has_schema: bool) -> list[tuple[str, dict[str, Any]]]:
         ("detect_suspicious_relationships", {}),
         ("detect_pii", {}),
         ("check_fair_metadata", {}),
+        ("check_temporal_consistency", {}),
     ]
     if has_schema:
         plan.append(("validate_schema", {}))
