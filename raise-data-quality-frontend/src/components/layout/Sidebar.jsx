@@ -3,7 +3,7 @@ import { useTheme } from '../../context/ThemeContext';
 
 const navigation = [
   { name: 'Dashboard', path: '/', icon: '⌂', end: true },
-  { name: 'Upload Dataset', path: '/datasets/upload', icon: '↑', end: true },
+  { name: 'Schema Generator', path: '/datasets/upload', icon: '↑', end: true },
   { name: 'AI Agent', path: '/agent', icon: '✦' },
 ];
 
