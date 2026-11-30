@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useDatasets } from '../context/DatasetContext';
+import '../styles/Dataset.css';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -80,8 +81,8 @@ export default function Dashboard() {
             <h2>Recent Activity</h2>
             <p>Your latest dataset operations</p>
           </div>
-          <button className="text-button" onClick={() => navigate('/datasets')}>
-            View Datasets
+          <button className="text-button" onClick={() => navigate('/agent')}>
+            Open AI Agent
           </button>
         </div>
 

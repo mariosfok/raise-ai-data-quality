@@ -635,13 +635,6 @@ export default function DatasetUpload() {
               >
                 {copiedJson ? '✓ Copied JSON' : 'Copy JSON'}
               </button>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => navigate('/reports')}
-              >
-                Export Report
-              </button>
               <span className="completed-status">
                 <span className="status-dot" />
                 Completed

@@ -3,11 +3,8 @@ import { useTheme } from '../../context/ThemeContext';
 
 const navigation = [
   { name: 'Dashboard', path: '/', icon: '⌂', end: true },
-  { name: 'Datasets', path: '/datasets', icon: '▤', end: true },
   { name: 'Upload Dataset', path: '/datasets/upload', icon: '↑', end: true },
-  { name: 'Quality Analysis', path: '/quality', icon: '✓' },
   { name: 'AI Agent', path: '/agent', icon: '✦' },
-  { name: 'Reports', path: '/reports', icon: '☰' },
 ];
 
 export default function Sidebar() {
