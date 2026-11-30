@@ -96,3 +96,40 @@ def test_parse_report_strips_think_tags_and_fences():
     parsed = parse_report(raw)
     assert parsed["summary"] == "ok"
     assert parsed["findings"] == []
+
+
+def test_detect_pii_finds_patterns_and_column_names():
+    df = pd.DataFrame({
+        "age": ["25", "30"],
+        "contact": ["maria@uom.edu.gr", "nikos@example.com"],
+        "tel": ["6912345678", "+30 2310 891100"],
+        "client_ip": ["192.168.1.10", "10.0.0.5"],
+        "bank_account": ["GR16 0110 1250 0000 0001 2300 695", ""],
+        "full_name": ["Maria Papadopoulou", "Nikos Georgiou"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    result = execute_analysis_tool("detect_pii", {}, df)
+    assert result["pii_detected"] is True
+    assert "age" not in result["flagged_columns"]
+
+    types_by_col = {f["column"]: f["pii_type"] for f in result["findings"]}
+    assert types_by_col["contact"] == "email"
+    assert types_by_col["tel"] == "phone"
+    assert types_by_col["client_ip"] == "ipv4"
+    assert types_by_col["bank_account"] == "iban"
+    assert types_by_col["full_name"] == "personal_identifier_column"
+
+
+def test_detect_pii_clean_dataset_has_no_findings():
+    df = pd.DataFrame({
+        "sample_id": ["101", "102", "103"],
+        "temperature": ["22.5", "23.1", "21.8"],
+        "ph": ["7.0", "6.9", "7.1"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    result = execute_analysis_tool("detect_pii", {}, df)
+    assert result["pii_detected"] is False
+    assert result["flagged_columns_count"] == 0
+    assert result["findings"] == []

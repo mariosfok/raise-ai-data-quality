@@ -34,7 +34,7 @@ from services.tools.core import MISSING_TOKENS
 
 logger = logging.getLogger("raise.agent.assess")
 
-DIMENSIONS = ["completeness", "validity", "uniqueness", "consistency", "plausibility"]
+DIMENSIONS = ["completeness", "validity", "uniqueness", "consistency", "plausibility", "privacy"]
 SEVERITIES = ["low", "medium", "high"]
 MAX_ROWS_PER_FINDING = 50
 MAX_FINDINGS = 40
@@ -53,6 +53,7 @@ RULES:
    - uniqueness: duplicate records or duplicate identifiers
    - consistency: the same thing written in different ways (case, separators, units, formats) or contradicting columns
    - plausibility: values that are technically valid but unrealistic (extreme outliers, impossible combinations)
+   - privacy: personally identifiable information (PII) such as emails, phone numbers, IBANs, IP addresses, or personal identifier columns (GDPR risk)
 4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme.
 5. Spring Boot rule-based findings are hints. Include them only if the tool results confirm them.
 6. Prefer fewer, well-evidenced findings over many vague ones.
@@ -94,6 +95,7 @@ def baseline_plan(has_schema: bool) -> list[tuple[str, dict[str, Any]]]:
         ("assess_data_quality", {}),
         ("detect_duplicates", {}),
         ("detect_suspicious_relationships", {}),
+        ("detect_pii", {}),
     ]
     if has_schema:
         plan.append(("validate_schema", {}))
@@ -315,7 +317,7 @@ async def run_assessment(
         "role": "user",
         "content": (
             "Now write the final report as JSON with keys 'summary' and 'findings'. "
-            "Each finding: dimension (completeness|validity|uniqueness|consistency|plausibility), "
+            "Each finding: dimension (completeness|validity|uniqueness|consistency|plausibility|privacy), "
             "column (exact column name or null for dataset-level problems), issue (short title), "
             "severity (low|medium|high), rows (1-based row numbers taken from tool results), "
             "evidence (the actual cell values), explanation, recommendation, source_tool. "

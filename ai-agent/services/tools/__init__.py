@@ -4,7 +4,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from . import anomalies, cleaning, profiling, quality, statistics, support
+from . import anomalies, cleaning, privacy, profiling, quality, statistics, support
 from .core import to_json_safe
 
 # --------------------------------------------------
@@ -135,6 +135,27 @@ ANALYSIS_TOOLS: list[dict[str, Any]] = [
                     "schema": {
                         "type": "object",
                         "description": "Schema or maDMP dictionary defining expected columns and constraints.",
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_pii",
+            "description": (
+                "Scan columns for potential Personally Identifiable Information (PII / GDPR risk), "
+                "including emails, phone numbers, IBANs, IPv4 addresses, and personal identifier column names."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "columns": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of columns to scan. Omit to scan up to the first 60 columns.",
                     }
                 },
                 "required": [],
@@ -420,10 +441,11 @@ TOOL_REGISTRY: dict[str, Callable[..., dict[str, Any]]] = {
     "dataset_overview": profiling.dataset_overview,
     "profile_columns": profiling.profile_columns,
     "get_value_distribution": profiling.get_value_distribution,
-    # B. Data Quality
+    # B. Data Quality & Privacy
     "assess_data_quality": quality.assess_data_quality,
     "detect_duplicates": quality.detect_duplicates,
     "validate_schema": quality.validate_schema,
+    "detect_pii": privacy.detect_pii,
     # C. Statistical Analysis
     "compute_statistics": statistics.compute_statistics,
     "analyze_correlations": statistics.analyze_correlations,
