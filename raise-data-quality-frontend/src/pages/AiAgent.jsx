@@ -30,7 +30,7 @@ export default function AiAgent() {
   const [preview, setPreview] = useState(null);
 
   // Autonomous assessment state
-  const [includeJavaHints, setIncludeJavaHints] = useState(true);
+  const [includeJavaHints, setIncludeJavaHints] = useState(false);
   const [assessment, setAssessment] = useState(null);
 
   // Chat state

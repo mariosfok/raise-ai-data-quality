@@ -47,7 +47,7 @@ public class AiAgentController {
     @PostMapping("/assess/{sessionId}")
     public Map<String, Object> assessDataset(
             @PathVariable String sessionId,
-            @RequestParam(value = "includeJavaHints", defaultValue = "true") boolean includeJavaHints
+            @RequestParam(value = "includeJavaHints", defaultValue = "false") boolean includeJavaHints
     ) {
         return aiAgentService.assess(sessionId, includeJavaHints);
     }

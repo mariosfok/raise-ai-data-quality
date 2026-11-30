@@ -69,7 +69,7 @@ public class EvaluationController {
             @RequestPart("groundTruth") GroundTruth groundTruth,
             @RequestParam(value = "metadata", required = false) MultipartFile metadataFile,
             @RequestParam(value = "madmp", required = false) MultipartFile madmpFile,
-            @RequestParam(value = "includeJavaHints", defaultValue = "true") boolean includeJavaHints
+            @RequestParam(value = "includeJavaHints", defaultValue = "false") boolean includeJavaHints
     ) {
         long startTime = System.nanoTime();
 
