@@ -45,3 +45,6 @@ Thumbs.db
 
 # Runtime CSV session storage
 **/storage/
+
+# Local Spring Boot secrets / DB credentials
+**/application-local.properties
