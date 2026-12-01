@@ -2,77 +2,68 @@
 
 ## Project snapshot
 
-This repository contains a small Spring Boot backend for CSV validation and AI-assisted data quality analysis.
+This repository implements the **RAISE AI Data Quality** system using a polyglot architecture:
 
-- Repo root: `raise-ai-data-quality/`
-- Actual Maven module: `raise-ai-data-quality/raise-data-quality/raise-data-quality/`
-- Java version: 21
-- Spring Boot version: 4.1.1
-- Base package: `raise_data_quality` (note the underscore, not a hyphen)
+- **React Frontend**: `raise-data-quality-frontend/` (Vite + React, talks ONLY to Spring Boot)
+- **Spring Boot Backend** (Application & Storage Owner): `raise-data-quality/raise-data-quality/` (Java 21, Spring Boot 4.1.1, base package `raise_data_quality`)
+- **Python FastAPI AI Agent** (Data & AI Engine / Single LLM Gateway): `ai-agent/` (Python 3.12, FastAPI, pandas, scikit-learn, OpenAI-compatible client)
+- **Architecture & Contracts Reference**: `docs/ARCHITECTURE_BOUNDARIES.md`
+
+---
 
 ## Repository layout
 
-Key files and directories:
+### Spring Boot (`raise-data-quality/raise-data-quality/src/main/java/raise_data_quality/`)
+- `config/` — `RestClientConfig` (`10s` connect / `310s` read timeout), `SessionPersistenceConfig` (PostgreSQL vs InMemory selector)
+- `controller/` — `AiAgentController` (`/api/ai/agent/*`), `DatabaseController` (`/api/database/*`), `SchemaController` (`/api/schema/*`), `EvaluationController` (`/api/evaluation/*`), `HealthController` (`/api/health`)
+- `dto/` — `ApiErrorResponse`, `SchemaSuggestion`
+- `service/AiAgentService.java` — orchestrates disk upload, session lifecycle, automatic Python re-sync, `/assess`, `/chat`, and streaming previews
+- `service/analyst/` — `AnalystSessionService`, `DatasetStorageService` (raw CSV on disk), `PythonAgentClient` (typed DTOs + HTTP error translation), `PythonAgentException`, `SessionExpiredException`, `model/` (`AnalystSession`, `ChatMessage`, `SessionStatus`), `persistence/` (`SessionRepository`, `PostgresSessionRepository`, `InMemorySessionRepository`)
+- `service/csv/` — `CsvBatchReader` (streaming CSV reader)
+- `service/database/` — JDBC inspection and table extraction for PostgreSQL / MySQL
+- `service/schema/` — `SchemaGenerationService` (calls Python `/schema/suggest`) and `SchemaValidationService`
+- `evaluation/` — Ground Truth evaluation harness (`EvaluationService`, `EvaluationMetrics`, `EvaluationFindingMapper`)
+- `legacy/` — isolated legacy direct-LLM pipeline (`AiService`, `AiAnalysisService`, `DataQualityChecker`, `StatisticalAnomalyDetector`, `Finding`) retained solely for `/api/evaluation/run` comparison benchmarks; **do not add new features here**
 
-- `raise-data-quality/raise-data-quality/src/main/java/raise_data_quality/RaiseDataQualityApplication.java` — app entry point
-- `raise-data-quality/raise-data-quality/src/main/java/raise_data_quality/controller/` — REST controllers
-- `raise-data-quality/raise-data-quality/src/main/java/raise_data_quality/service/AiService.java` — AI integration service
-- `raise-data-quality/raise-data-quality/src/test/java/raise_data_quality/controller/DatasetControllerTest.java` — integration-like controller test
-- `raise-data-quality/raise-data-quality/target/` — generated build output; do not edit
-- `README.md` — minimal project description only; it does not contain project conventions
+### Python AI Agent (`ai-agent/`)
+- `main.py` — FastAPI entrypoint (`/datasets/upload`, `/datasets`, `/assess/{session_id}`, `/chat`, `/schema/suggest`, `/health`)
+- `config.py` — tunable settings (`lm_studio_model`, `llm_timeout_seconds=120`, `request_timeout_seconds=300`, `session_ttl_minutes=60`)
+- `services/assessment.py` — 3-phase assessment (Baseline → Agentic Investigation → Structured Report + `verify_findings` with `origin` tagging and row-overlap deduplication)
+- `services/llm_client.py` — LM Studio client (`AsyncOpenAI`), context engineering, tool caching, and `run_tool_loop`
+- `services/schema_suggester.py` — LLM-assisted maDMP `payload_schema` suggestion
+- `services/session_store.py` — in-memory `SessionStore` with TTL
+- `services/tools/` — 20 read-only pandas/scikit-learn analysis tools
 
-## Architecture and request flow
-
-The codebase currently has a very small controller/service split:
-
-- `HealthController` exposes `GET /api/health` and returns a simple status map.
-- `DatasetController` exposes `POST /api/datasets/upload` and expects a multipart `file` upload.
-- `DatasetController` validates the file before parsing:
-  - rejects empty uploads
-  - only accepts `.csv` files
-  - requires a non-empty header row
-  - rejects rows whose column count does not match the header count
-- Successful parsing returns a JSON map with keys such as `status`, `filename`, `columns`, `rowCount`, and `rows`.
-
-The AI layer is present but not yet fully wired into the REST flow:
-
-- `AiService` builds a `RestClient` against `http://localhost:1234`
-- it posts to `/v1/chat/completions` using the model `qwen/qwen3-vl-8b`
-- it sends a system prompt instructing the model to analyze CSV data in Greek and describe missing values / invalid types without inventing corrected values
+---
 
 ## Build and test commands
 
-Run commands from the Maven module directory:
-
-```bash
-cd raise-ai-data-quality/raise-data-quality/raise-data-quality
-./mvnw test
-./mvnw spring-boot:run
-```
-
-On Windows PowerShell, use `mvnw.cmd` instead of `./mvnw`:
-
+### Spring Boot (Windows PowerShell)
 ```powershell
-cd raise-ai-data-quality\raise-data-quality\raise-data-quality
-mvnw.cmd test
-mvnw.cmd spring-boot:run
+cd raise-data-quality\raise-data-quality
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run
 ```
 
-Common local endpoints:
+### Python AI Agent (Windows PowerShell)
+```powershell
+cd ai-agent
+.\.venv\Scripts\python.exe -m pytest tests/test_api_and_assessment.py tests/test_tools_and_sessions.py -v
+.\.venv\Scripts\uvicorn.exe main:app --port 8001 --reload
+```
 
-- `http://localhost:8080/api/health`
-- `POST http://localhost:8080/api/datasets/upload` with multipart form field `file`
+---
 
-## Coding conventions to follow in this repo
+## Coding conventions & architectural rules
 
-- Keep the Spring MVC controller pattern used here: REST controller classes under `controller/`, plain `@RequestMapping` namespaces, and direct request validation in the controller.
-- Prefer `Map<String, Object>` / `Map<String, String>` return payloads for lightweight JSON responses instead of creating DTO classes unless the API clearly grows.
-- Use `ResponseStatusException` for validation failures and HTTP-level errors; this is the current pattern in `DatasetController`.
-- Follow the package naming already present in the project (`raise_data_quality.*`), not the package name used in `AiService` (`gr.thesis.raisedataquality.service`), which appears stale.
-
-## Important gotchas
-
-- The controller test currently expects fields named `fileName` and `sizeBytes`, but the actual controller response uses `filename` and `rowCount`/`rows`. The test is likely stale and may fail until it is aligned with the controller.
-- `AiService.java` lives in a different package namespace than the rest of the app (`gr.thesis.raisedataquality.service` vs `raise_data_quality.service`). This mismatch is likely a remnant of an earlier project name and may require attention if the service is added to the app wiring or used in a refactor.
-- Generated files in `target/` should be ignored during edits and code review.
-
+1. **Single LLM Gateway**: All active LLM calls (`/assess`, `/chat`, `/schema/suggest`) MUST go through the Python FastAPI service. Never add direct LM Studio calls in Java.
+2. **Single Data Quality Owner**: In the AI Agent flow, Python owns all data quality checks (both deterministic tools and AI semantic checks). Do not re-introduce duplicate deterministic checks in Java `AiAgentService`.
+3. **Streaming & Storage**:
+   - Store uploaded CSVs on local disk via `DatasetStorageService` using `InputStream` (never `file.getBytes()` or full `CsvTable` in Java RAM).
+   - Stream CSV files to Python via `POST /datasets/upload` (`multipart/form-data`), not JSON row arrays.
+   - Store session metadata, status, last assessment, and chat history via `SessionRepository` (PostgreSQL via `PostgresSessionRepository` when `session.db.url` is set in gitignored `application-local.properties`).
+4. **Typed Contracts & Error Handling**:
+   - Use typed records in `PythonAgentClient` (`AgentAssessResponse`, `AgentChatResponse`, `AgentDatasetResponse`, `AgentFinding`, `AgentToolTraceItem`).
+   - Return `ApiErrorResponse(code, error, source, retryable)` from Spring Boot controllers; map `SessionExpiredException` to `410 Gone` and `PythonAgentException` to its exact HTTP status (`400`, `404`, `409`, `502`, `503`, `504`).
+5. **Secrets**: Never commit real DB passwords or secrets into `application.properties`. Put local credentials in `application-local.properties` (gitignored) or environment variables.
+6. **Generated directories**: Ignore `target/`, `node_modules/`, `storage/`, and `.venv/` during edits and code review.

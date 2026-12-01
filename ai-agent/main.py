@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
 import json
 import logging
@@ -194,15 +195,32 @@ async def upload_dataset_file(
     if not filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported.")
 
-    raw_bytes = await file.read()
-    if not raw_bytes:
+    # Stream directly from UploadFile's temporary file handle instead of copying
+    # the entire file into a separate `bytes` object in RAM.
+    stream = file.file
+    stream.seek(0, io.SEEK_END)
+    file_size = stream.tell()
+    if file_size == 0:
         raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
 
+    # Parse ONLY the header line using Python's csv.reader so quoted headers with commas
+    # (e.g. '"Last, First",Age') are handled accurately before pandas renames duplicates.
+    stream.seek(0)
+    first_line_bytes = stream.readline()
+    first_line = first_line_bytes.decode("utf-8-sig", errors="replace")
+    parsed_headers = next(csv.reader([first_line]), [])
+    if not parsed_headers:
+        raise HTTPException(status_code=400, detail="Dataset must contain columns.")
+    normalized_headers = [h.strip() for h in parsed_headers]
+    if len(set(normalized_headers)) != len(normalized_headers):
+        raise HTTPException(status_code=400, detail="Dataset contains duplicate column names.")
+
+    stream.seek(0)
     try:
         # Read all cells as strings without auto-converting empty cells to NaN
         # so all 20 analysis tools inspect the exact raw values.
         df = pd.read_csv(
-            io.BytesIO(raw_bytes),
+            stream,
             dtype=str,
             keep_default_na=False,
         )
@@ -211,12 +229,6 @@ async def upload_dataset_file(
 
     if df.columns.empty:
         raise HTTPException(status_code=400, detail="Dataset must contain columns.")
-
-    # Reject duplicate column headers (pandas renames duplicates automatically unless checked)
-    raw_header_line = raw_bytes.splitlines()[0].decode("utf-8-sig", errors="replace")
-    raw_headers = [h.strip().strip('"') for h in raw_header_line.split(",")]
-    if len(set(raw_headers)) != len(raw_headers):
-        raise HTTPException(status_code=400, detail="Dataset contains duplicate column names.")
 
     metadata = _parse_optional_json_form(metadata_json, "metadata_json")
     schema_definition = _parse_optional_json_form(schema_definition_json, "schema_definition_json")

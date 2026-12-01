@@ -40,21 +40,31 @@ public class AnalystSessionService {
     }
 
     /**
-     * Saves the uploaded CSV to disk, profiles it in streaming mode, and persists
+     * Streams the uploaded CSV directly to disk, profiles it in streaming mode, and persists
      * the session metadata/state in the configured SessionRepository (PostgreSQL or in-memory).
      */
     public AnalystSession createSession(
             String filename,
-            byte[] csvBytes,
+            InputStream csvStream,
             Map<String, Object> metadata,
             Map<String, Object> schemaDefinition
     ) {
-        if (csvBytes == null || csvBytes.length == 0) {
+        if (csvStream == null) {
             throw new IllegalArgumentException("Dataset cannot be empty.");
         }
 
         String sessionId = UUID.randomUUID().toString();
-        Path csvPath = storageService.saveCsv(sessionId, csvBytes);
+        Path csvPath = storageService.saveCsv(sessionId, csvStream);
+
+        try {
+            if (Files.size(csvPath) == 0) {
+                storageService.deleteCsvSafe(sessionId);
+                throw new IllegalArgumentException("Dataset cannot be empty.");
+            }
+        } catch (IOException error) {
+            storageService.deleteCsvSafe(sessionId);
+            throw new IllegalStateException("Could not inspect uploaded CSV size.", error);
+        }
 
         CsvProfilerService.DatasetProfile profile;
         try (InputStream in = Files.newInputStream(csvPath);

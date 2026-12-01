@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,14 +35,15 @@ public class DatasetStorageService {
     }
 
     /**
-     * Writes raw CSV bytes to storage/sessions/{sessionId}/dataset.csv and returns its path.
+     * Streams an uploaded CSV directly to storage/sessions/{sessionId}/dataset.csv
+     * without loading the entire file into a byte[] in Java RAM.
      */
-    public Path saveCsv(String sessionId, byte[] csvBytes) {
+    public Path saveCsv(String sessionId, InputStream csvStream) {
         try {
             Path sessionDir = resolveSessionDir(sessionId);
             Files.createDirectories(sessionDir);
             Path csvPath = sessionDir.resolve(CSV_FILENAME);
-            Files.write(csvPath, csvBytes);
+            Files.copy(csvStream, csvPath, StandardCopyOption.REPLACE_EXISTING);
             return csvPath;
         } catch (IOException error) {
             throw new IllegalStateException("Could not save uploaded CSV to disk.", error);

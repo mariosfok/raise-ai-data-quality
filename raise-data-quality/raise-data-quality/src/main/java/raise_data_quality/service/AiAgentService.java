@@ -65,15 +65,14 @@ public class AiAgentService {
             throw new IllegalArgumentException("Only CSV files are supported.");
         }
 
-        try {
-            byte[] csvBytes = file.getBytes();
+        try (var csvStream = file.getInputStream()) {
             Map<String, Object> metadata = parseJsonObject(metadataFile, "Metadata");
             Map<String, Object> schemaDefinition = parseJsonObject(madmpFile, "Schema/maDMP");
 
-            // Save raw CSV to disk and profile in streaming mode (no full CSV kept in Java RAM)
+            // Stream raw CSV directly to disk and profile in streaming mode (no byte[] in Java RAM)
             AnalystSession session = sessionService.createSession(
                     filename,
-                    csvBytes,
+                    csvStream,
                     metadata,
                     schemaDefinition
             );
@@ -136,6 +135,9 @@ public class AiAgentService {
             session.markCompleted(assessmentMap);
             sessionService.saveState(session);
             return response;
+        } catch (SessionExpiredException error) {
+            // Session was already removed during failed recovery; do not re-save it
+            throw error;
         } catch (RuntimeException error) {
             session.markFailed(error.getMessage());
             sessionService.saveState(session);

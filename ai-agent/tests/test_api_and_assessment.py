@@ -149,3 +149,32 @@ def test_schema_suggest_endpoint_with_mocked_llm():
     assert body["fields"][0]["type"] == "integer"
 
 
+def test_raw_csv_upload_accepts_quoted_comma_headers_and_rejects_duplicates():
+    _reset_sessions()
+
+    # Valid CSV with a comma inside a quoted column name
+    quoted_csv = b'"Last, First",Age\n"Doe, Jane",30\n'
+    ok_res = client.post(
+        "/datasets/upload",
+        data={"session_id": "quoted-1"},
+        files={"file": ("quoted.csv", quoted_csv, "text/csv")},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["column_count"] == 2
+
+    info = client.get("/datasets/quoted-1")
+    assert info.status_code == 200
+    assert info.json()["columns"] == ["Last, First", "Age"]
+
+    # Duplicate header must still be rejected with 400
+    dup_csv = b"age,age\n10,20\n"
+    bad_res = client.post(
+        "/datasets/upload",
+        data={"session_id": "dup-1"},
+        files={"file": ("dup.csv", dup_csv, "text/csv")},
+    )
+    assert bad_res.status_code == 400
+    assert "duplicate" in bad_res.json()["detail"].lower()
+
+
+

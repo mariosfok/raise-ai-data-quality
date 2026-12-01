@@ -25,7 +25,8 @@ public class InMemorySessionRepository implements SessionRepository {
 
     @Override
     public void updateState(AnalystSession session) {
-        sessions.put(session.getSessionId(), session);
+        // Match SQL UPDATE semantics: only update if the session still exists
+        sessions.replace(session.getSessionId(), session);
     }
 
     @Override

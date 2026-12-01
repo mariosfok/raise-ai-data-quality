@@ -280,4 +280,111 @@ class PythonAgentClientAndResyncTest {
                 () -> agentService.assess("non-existent-session")
         );
     }
+
+    @Test
+    void whenResyncRetryStillReturns404_removesSessionAndThrowsSessionExpiredException() throws IOException {
+        AtomicInteger uploadCalls = new AtomicInteger(0);
+        AtomicInteger assessCalls = new AtomicInteger(0);
+
+        String baseUrl = startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("POST".equals(exchange.getRequestMethod()) && "/datasets/upload".equals(path)) {
+                int count = uploadCalls.incrementAndGet();
+                String body = """
+                        {
+                          "message": "Dataset uploaded successfully.",
+                          "session_id": "s-%d",
+                          "filename": "people.csv",
+                          "row_count": 2,
+                          "column_count": 2,
+                          "metadata_present": false,
+                          "schema_present": false
+                        }
+                        """.formatted(count);
+                sendResponse(exchange, 200, "application/json", body);
+                return;
+            }
+            if ("POST".equals(exchange.getRequestMethod()) && path.startsWith("/assess/")) {
+                assessCalls.incrementAndGet();
+                // Always return 404 even after re-sync to simulate unrecoverable session loss
+                sendResponse(exchange, 404, "application/json", "{\"detail\":\"Dataset not found for this session.\"}");
+                return;
+            }
+            sendResponse(exchange, 404, "application/json", "{\"detail\":\"Not found\"}");
+        });
+
+        PythonAgentClient client = buildClient(baseUrl, 5);
+        DatasetStorageService storageService = new DatasetStorageService(tempStorageDir.toString());
+        AnalystSessionService sessionService = new AnalystSessionService(
+                new InMemorySessionRepository(),
+                new CsvProfilerService(),
+                storageService,
+                client
+        );
+        AiAgentService agentService = new AiAgentService(client, sessionService, storageService, objectMapper);
+
+        MockMultipartFile csv = new MockMultipartFile(
+                "dataset", "people.csv", "text/csv",
+                "id,age\n1,30\n2,25\n".getBytes(StandardCharsets.UTF_8)
+        );
+        String sessionId = String.valueOf(agentService.uploadDataset(csv, null, null).get("sessionId"));
+
+        assertThrows(SessionExpiredException.class, () -> agentService.assess(sessionId));
+        assertEquals(2, uploadCalls.get(), "Expected initial upload + 1 re-sync attempt");
+        assertEquals(2, assessCalls.get(), "Expected initial assess + 1 retry");
+        assertTrue(agentService.listSessions().isEmpty(), "Stale session should be removed after failed re-sync");
+        assertFalse(storageService.exists(storageService.getCsvPath(sessionId)), "Disk CSV should be deleted");
+    }
+
+    @Test
+    void whenDeleteDatasetCalled_removesSessionDeletesDiskFileAndNotifiesPython() throws IOException {
+        AtomicInteger deleteCalls = new AtomicInteger(0);
+
+        String baseUrl = startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("POST".equals(exchange.getRequestMethod()) && "/datasets/upload".equals(path)) {
+                sendResponse(exchange, 200, "application/json", """
+                        {
+                          "message": "Dataset uploaded successfully.",
+                          "session_id": "s-del",
+                          "filename": "people.csv",
+                          "row_count": 1,
+                          "column_count": 2,
+                          "metadata_present": false,
+                          "schema_present": false
+                        }
+                        """);
+                return;
+            }
+            if ("DELETE".equals(exchange.getRequestMethod()) && path.startsWith("/datasets/")) {
+                deleteCalls.incrementAndGet();
+                sendResponse(exchange, 200, "application/json", "{\"deleted\":true}");
+                return;
+            }
+            sendResponse(exchange, 404, "application/json", "{\"detail\":\"Not found\"}");
+        });
+
+        PythonAgentClient client = buildClient(baseUrl, 5);
+        DatasetStorageService storageService = new DatasetStorageService(tempStorageDir.toString());
+        AnalystSessionService sessionService = new AnalystSessionService(
+                new InMemorySessionRepository(),
+                new CsvProfilerService(),
+                storageService,
+                client
+        );
+        AiAgentService agentService = new AiAgentService(client, sessionService, storageService, objectMapper);
+
+        MockMultipartFile csv = new MockMultipartFile(
+                "dataset", "people.csv", "text/csv",
+                "id,age\n1,30\n".getBytes(StandardCharsets.UTF_8)
+        );
+        String sessionId = String.valueOf(agentService.uploadDataset(csv, null, null).get("sessionId"));
+        assertTrue(storageService.exists(storageService.getCsvPath(sessionId)));
+
+        agentService.deleteDataset(sessionId);
+
+        assertEquals(1, deleteCalls.get(), "Expected DELETE /datasets/{sessionId} call to Python");
+        assertTrue(agentService.listSessions().isEmpty(), "Session should be removed from repository");
+        assertFalse(storageService.exists(storageService.getCsvPath(sessionId)), "Disk CSV should be deleted");
+    }
 }

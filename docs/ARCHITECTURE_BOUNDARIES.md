@@ -53,12 +53,12 @@ Local LLM Server (LM Studio — Inference Only)
 | Responsibility | Owner | Implementation |
 | :--- | :--- | :--- |
 | Application analysis lifecycle | **Spring Boot** | `AnalystSessionService` (`AnalystSession`) |
-| Conversation history (source of truth) | **Spring Boot** | `AnalystSession.history` |
-| Frontend connection / HTTP / SSE | **Spring Boot** | `AiAgentController` |
+| Persistent sessions, metadata & chat history | **PostgreSQL via Spring Boot** | `PostgresSessionRepository` (`analysis_sessions`, `chat_messages`), `InMemorySessionRepository` fallback |
+| Raw uploaded CSV files | **Local Disk via Spring Boot** | `DatasetStorageService` (`storage/sessions/{sessionId}/dataset.csv`) |
+| Frontend connection / HTTP | **Spring Boot** | `AiAgentController`, `DatabaseController`, `SchemaController` |
 | AI processing session | **Python** | `SessionStore` (`DatasetSession`) |
 | In-memory `DataFrame` | **Python** | `DatasetSession.dataframe` |
 | AI execution state (`tool_cache`, `last_assessment`) | **Python** | `DatasetSession` |
-| Persistent analysis history (future) | **Database via Spring Boot** | Planned |
 
 ### Session Lifecycle States
 
@@ -69,18 +69,18 @@ CREATED ──► READY ──► ANALYZING ──► COMPLETED
   └──────► FAILED      FAILED         EXPIRED / DELETED
 ```
 
-1. **Upload (`CREATED` → `READY`)**: Spring Boot parses the CSV, runs deterministic pre-checks, creates `AnalystSession` (`TTL = 30 min`), and pushes the dataset to Python (`POST /datasets`, `TTL = 60 min`). If Python upload fails, Spring Boot rolls back its local session.
-2. **Assessment (`READY` → `ANALYZING` → `COMPLETED` | `FAILED`)**: Spring Boot sends session context to Python (`POST /assess/{sessionId}`). Python runs Baseline → Investigation → Report + Verification and caches `last_assessment`.
-3. **Chat (`READY` / `COMPLETED`)**: Spring Boot sends the question + server-side `history` to Python (`POST /chat`). History is appended in Spring Boot **only after** Python succeeds.
-4. **Cleanup (`EXPIRED` / `DELETED`)**: When a session expires in Spring Boot (30 min) or is deleted by the user, Spring Boot calls `DELETE /datasets/{sessionId}` on Python. Python also runs its own TTL cleanup (60 min) as a safety net against memory leaks.
+1. **Upload (`CREATED` → `READY`)**: Spring Boot validates file format/headers, streams the raw CSV directly to disk (`DatasetStorageService`, without loading `byte[]` into RAM), runs lightweight streaming profiling (`CsvProfilerService`), persists `AnalystSession` (`TTL = 30 min`), and streams the raw CSV file to Python via `POST /datasets/upload` (`multipart/form-data`, `TTL = 60 min`). If Python upload fails, Spring Boot rolls back both the persisted session and disk file.
+2. **Assessment (`READY` → `ANALYZING` → `COMPLETED` | `FAILED`)**: Spring Boot sends session context to Python (`POST /assess/{sessionId}`). Python runs Baseline → Investigation → Report + Verification and caches `last_assessment`. Spring Boot persists the final status and `last_assessment`.
+3. **Chat (`READY` / `COMPLETED`)**: Spring Boot sends the question + server-side `history` to Python (`POST /chat`). History is persisted in Spring Boot (`chat_messages`) **only after** Python succeeds.
+4. **Cleanup (`EXPIRED` / `DELETED`)**: When a session expires in Spring Boot (30 min) or is deleted by the user, Spring Boot removes the database record, deletes the disk CSV, and calls `DELETE /datasets/{sessionId}` on Python. Python also runs its own TTL cleanup (60 min) as a safety net against memory leaks.
 
 ### Desync Policy: What If the Python Session Expires or Python Restarts?
 
 Because Python stores sessions in memory, a Python restart (or TTL expiration) can leave Spring Boot with an active `AnalystSession` while Python returns **`404 Not Found`**.
 
-**Target Handling Strategy (to be implemented in Step 3):**
-1. **Primary (Automatic Re-sync):** When `PythonAgentClient` receives `404` for a session that still exists in Spring Boot's `AnalystSessionService`, Spring Boot re-uploads the cached `CsvTable`, `metadata`, and `schemaDefinition` via `POST /datasets` and retries the `/assess` or `/chat` request **once**.
-2. **Fallback (Clean Expiration):** If re-sync fails (or the session is also expired in Spring Boot), Spring Boot removes the stale session and returns **`410 Gone`** with error code `SESSION_EXPIRED`, instructing the frontend to prompt the user to re-upload.
+**Implemented Handling Strategy:**
+1. **Primary (Automatic Re-sync):** When `PythonAgentClient` receives `404` (`PYTHON_SESSION_NOT_FOUND`) for a session that still exists in Spring Boot, Spring Boot streams the stored CSV file from disk (`storage/sessions/{sessionId}/dataset.csv`) along with `metadata` and `schemaDefinition` via `POST /datasets/upload` and retries the `/assess` or `/chat` request **once**.
+2. **Fallback (Clean Expiration):** If the disk file is missing or the retry still receives `404`, Spring Boot removes the stale session and returns **`410 Gone`** with error code `SESSION_EXPIRED`, instructing the frontend to prompt the user to re-upload.
 
 ---
 
@@ -90,9 +90,11 @@ Because Python stores sessions in memory, a Python restart (or TTL expiration) c
 
 | Method & Path | Purpose | Timeout Budget |
 | :--- | :--- | :--- |
-| `POST /datasets` | Register dataset, metadata, and schema in Python memory | Fast (< 5s) |
+| `POST /datasets/upload` | Active raw CSV `multipart/form-data` upload (+ optional `metadata_json`, `schema_definition_json`) | Fast (< 5s) |
+| `POST /datasets` | Legacy JSON row-array dataset upload (retained for backward compatibility / unit tests) | Fast (< 5s) |
 | `POST /assess/{session_id}` | Run 3-phase autonomous data quality assessment | Python `300s` / Java `310s` |
 | `POST /chat` | Run interactive tool-calling chat turn | Python `300s` / Java `310s` |
+| `POST /schema/suggest` | LLM-assisted maDMP `payload_schema` suggestion (single LLM gateway) | Python `300s` / Java `310s` |
 | `DELETE /datasets/{session_id}` | Release dataset from Python memory | Fast (< 5s) |
 | `GET /health` | Liveness and active session count | Fast (< 5s) |
 
@@ -105,14 +107,14 @@ Spring Boot RestClient read timeout:   310s  (must stay > Python workflow timeou
 Spring Boot RestClient connect timeout: 10s
 ```
 
-### Standard Error Response Contract (Target — Step 2)
+### Standard Error Response Contract (`ApiErrorResponse`)
 
-Every error returned by Spring Boot to the frontend should follow a consistent JSON shape:
+Every error returned by Spring Boot to the frontend follows a consistent JSON shape (keeping `"error"` for frontend compatibility):
 
 ```json
 {
   "code": "AI_AGENT_TIMEOUT",
-  "message": "The AI assessment exceeded the 300s processing limit.",
+  "error": "Python AI Agent timed out during assessment.",
   "source": "python-agent",
   "retryable": true
 }
