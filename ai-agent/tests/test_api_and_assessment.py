@@ -112,3 +112,40 @@ def test_raw_csv_multipart_upload():
     assert info.status_code == 200
     assert info.json()["columns"] == ["id", "age"]
 
+
+def test_schema_suggest_endpoint_with_mocked_llm():
+    fake_schema = {
+        "fields": [
+            {
+                "column": "age",
+                "type": "integer",
+                "format": None,
+                "enum": [],
+                "minimum": None,
+                "maximum": None,
+                "pattern": None,
+                "required": False,
+                "description": "Age in years",
+                "rationale": "All observed values are whole numbers.",
+            }
+        ]
+    }
+
+    with patch("main.suggest_schema", new=AsyncMock(return_value=fake_schema)):
+        res = client.post(
+            "/schema/suggest",
+            json={
+                "profile_json": "{}",
+                "summary_json": "{}",
+                "dataset_title": "People",
+                "dataset_description": "Test dataset",
+            },
+        )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["fields"]) == 1
+    assert body["fields"][0]["column"] == "age"
+    assert body["fields"][0]["type"] == "integer"
+
+

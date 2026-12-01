@@ -1,5 +1,5 @@
 
-package raise_data_quality.service.validation;
+package raise_data_quality.legacy;
 
 import org.springframework.stereotype.Service;
 import raise_data_quality.service.csv.CsvBatchReader;

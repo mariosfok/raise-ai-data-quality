@@ -10,7 +10,7 @@ import raise_data_quality.evaluation.EvaluationResult;
 import raise_data_quality.evaluation.EvaluationService;
 import raise_data_quality.evaluation.GroundTruth;
 import raise_data_quality.service.AiAgentService;
-import raise_data_quality.service.AiAnalysisService;
+import raise_data_quality.legacy.AiAnalysisService;
 import raise_data_quality.service.analyst.PythonAgentException;
 import raise_data_quality.service.analyst.SessionExpiredException;
 

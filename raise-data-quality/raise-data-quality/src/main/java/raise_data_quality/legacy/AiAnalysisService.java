@@ -1,12 +1,12 @@
 
-package raise_data_quality.service;
+package raise_data_quality.legacy;
 
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import raise_data_quality.service.CsvProfilerService;
 import raise_data_quality.service.csv.CsvBatchReader;
-import raise_data_quality.service.validation.DataQualityChecker;
-import raise_data_quality.service.validation.DataQualityChecker.ValueLocation;
+import raise_data_quality.legacy.DataQualityChecker.ValueLocation;
 import raise_data_quality.service.analyst.PythonAgentClient;
 
 import tools.jackson.databind.JsonNode;

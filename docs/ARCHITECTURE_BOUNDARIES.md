@@ -34,7 +34,7 @@ Local LLM Server (LM Studio — Inference Only)
 | Handle database connections, evaluation benchmarks, and future DB persistence | |
 | Enforce HTTP timeouts, status-code mapping, and structured error responses | |
 
-> **Current Architectural Note:** `AiService` / `AiAnalysisService` currently call LM Studio directly from Java (`120s` read timeout). That path is considered the **legacy/direct workflow**. All new AI capabilities, tool calling, and agentic workflows belong exclusively in the Python AI Agent.
+> **Single LLM Gateway:** All active user flows (`/api/ai/agent/*`, `/api/database/quality-check`, `/api/schema/suggest`) route LLM inference exclusively through the Python FastAPI AI Agent (`/assess`, `/chat`, `/schema/suggest`). `AiService` / `AiAnalysisService` remain isolated solely for the legacy comparison benchmark (`/api/evaluation/run`).
 
 ### Python FastAPI AI Agent (`ai-agent`)
 

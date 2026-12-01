@@ -5,8 +5,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import raise_data_quality.service.AiAnalysisService;
+import raise_data_quality.dto.ApiErrorResponse;
+import raise_data_quality.service.AiAgentService;
 import raise_data_quality.service.CsvProfilerService;
+import raise_data_quality.service.analyst.PythonAgentException;
 import raise_data_quality.service.database.ByteArrayMultipartFile;
 import raise_data_quality.service.database.DatabaseConnectionRequest;
 import raise_data_quality.service.database.DatabaseConnectionResponse;
@@ -30,18 +32,18 @@ public class DatabaseController {
     private final DatabaseMetadataService metadataService;
     private final DatabaseDataReaderService dataReaderService;
     private final CsvProfilerService profilerService;
-    private final AiAnalysisService aiAnalysisService;
+    private final AiAgentService aiAgentService;
 
     public DatabaseController(
             DatabaseMetadataService metadataService,
             DatabaseDataReaderService dataReaderService,
             CsvProfilerService profilerService,
-            AiAnalysisService aiAnalysisService
+            AiAgentService aiAgentService
     ) {
         this.metadataService = metadataService;
         this.dataReaderService = dataReaderService;
         this.profilerService = profilerService;
-        this.aiAnalysisService = aiAnalysisService;
+        this.aiAgentService = aiAgentService;
     }
 
     // 1. Connect to database and retrieve metadata
@@ -130,22 +132,33 @@ public class DatabaseController {
             );
         }
 
-        // Delegate the COMPLETE analysis to the existing AI pipeline
-        Map<String, Object> analysis = aiAnalysisService.analyze(
+        // Delegate the COMPLETE analysis to the Python AI Agent (single LLM gateway):
+        // 1) Store CSV on disk + persist session + stream raw CSV to Python
+        Map<String, Object> uploaded = aiAgentService.uploadDataset(
                 datasetFile,
                 metadataFile,
                 madmpFile
         );
+        String sessionId = String.valueOf(uploaded.get("sessionId"));
 
-        // Add database-specific information to the response
-        Map<String, Object> response = new LinkedHashMap<>(analysis);
+        // 2) Run the 3-phase autonomous data quality assessment in Python
+        Map<String, Object> assessment = aiAgentService.assessAsMap(sessionId);
 
+        // Add database-specific metadata and sessionId (so the user can also chat about this table)
+        Map<String, Object> response = new LinkedHashMap<>(assessment);
+        response.put("sessionId", sessionId);
         response.put("source", "DATABASE");
         response.put("database", request.databaseName());
         response.put("tableName", tableName);
         response.put("rowCount", table.rows().size());
 
         return response;
+    }
+
+    @ExceptionHandler(PythonAgentException.class)
+    public ResponseEntity<ApiErrorResponse> handlePythonAgentError(PythonAgentException e) {
+        return ResponseEntity.status(e.getHttpStatus())
+                .body(new ApiErrorResponse(e.getErrorCode(), e.getMessage(), e.getSource(), e.isRetryable()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

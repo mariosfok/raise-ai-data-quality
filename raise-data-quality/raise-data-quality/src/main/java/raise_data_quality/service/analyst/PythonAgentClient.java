@@ -297,6 +297,48 @@ public class PythonAgentClient {
     }
 
     // --------------------------------------------------
+    // SCHEMA SUGGESTION (SINGLE LLM GATEWAY)
+    // --------------------------------------------------
+
+    public JsonNode suggestSchema(
+            String profileJson,
+            String summaryJson,
+            String datasetTitle,
+            String datasetDescription
+    ) {
+        AgentSchemaSuggestRequest request = new AgentSchemaSuggestRequest(
+                profileJson,
+                summaryJson,
+                datasetTitle,
+                datasetDescription
+        );
+
+        String jsonBody = serializeRequest(request, "schema suggestion");
+
+        JsonNode response = executeCall(
+                () -> restClient.post()
+                        .uri("/schema/suggest")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(jsonBody)
+                        .retrieve()
+                        .body(JsonNode.class),
+                "schema suggestion"
+        );
+
+        if (response == null || !response.path("fields").isArray()) {
+            throw new PythonAgentException(
+                    HttpStatus.BAD_GATEWAY,
+                    "INVALID_AGENT_RESPONSE",
+                    "Python AI Agent returned an invalid schema suggestion response.",
+                    "python-agent",
+                    true,
+                    null
+            );
+        }
+        return response;
+    }
+
+    // --------------------------------------------------
     // ERROR TRANSLATION & SERIALIZATION HELPERS
     // --------------------------------------------------
 
@@ -515,6 +557,13 @@ public class PythonAgentClient {
     private record AgentMessage(
             String role,
             String content
+    ) {}
+
+    private record AgentSchemaSuggestRequest(
+            String profile_json,
+            String summary_json,
+            String dataset_title,
+            String dataset_description
     ) {}
 
     public record AgentChatResponse(

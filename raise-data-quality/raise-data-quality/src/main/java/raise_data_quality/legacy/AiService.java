@@ -1,5 +1,5 @@
 
-package raise_data_quality.service;
+package raise_data_quality.legacy;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;

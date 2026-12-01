@@ -1,4 +1,4 @@
-package raise_data_quality.quality;
+package raise_data_quality.legacy;
 
 public record Finding(
         String source,      // "java" ή "ai"

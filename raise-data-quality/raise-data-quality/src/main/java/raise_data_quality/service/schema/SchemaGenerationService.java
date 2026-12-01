@@ -3,8 +3,8 @@ package raise_data_quality.service.schema;
 import org.springframework.stereotype.Service;
 import raise_data_quality.dto.SchemaSuggestion;
 import raise_data_quality.quality.CsvTable;
-import raise_data_quality.service.AiService;
 import raise_data_quality.service.CsvProfilerService;
+import raise_data_quality.service.analyst.PythonAgentClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -14,25 +14,25 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Dataset without maDMP: the AI suggests the payload schema,
+ * Dataset without maDMP: the Python AI Agent suggests the payload schema,
  * Java checks it against the data and wraps it in a draft maDMP
  * that the user has to confirm.
  */
 @Service
 public class SchemaGenerationService {
 
-    private final AiService aiService;
+    private final PythonAgentClient pythonAgentClient;
     private final CsvProfilerService profilerService;
     private final SchemaValidationService validationService;
     private final ObjectMapper objectMapper;
 
     public SchemaGenerationService(
-            AiService aiService,
+            PythonAgentClient pythonAgentClient,
             CsvProfilerService profilerService,
             SchemaValidationService validationService,
             ObjectMapper objectMapper
     ) {
-        this.aiService = aiService;
+        this.pythonAgentClient = pythonAgentClient;
         this.profilerService = profilerService;
         this.validationService = validationService;
         this.objectMapper = objectMapper;
@@ -50,14 +50,14 @@ public class SchemaGenerationService {
         // 1. Java describes the data
         CsvProfilerService.DatasetProfile profile = profilerService.profile(filename, table);
 
-        // 2. the AI suggests the rules
-        String answer = aiService.suggestSchema(
+        // 2. Python AI Agent (single LLM gateway) suggests the schema rules
+        JsonNode suggestion = pythonAgentClient.suggestSchema(
                 objectMapper.writeValueAsString(profile),
                 objectMapper.writeValueAsString(table.summary()),
                 title,
                 description
         );
-        JsonNode fields = objectMapper.readTree(extractJson(answer)).path("fields");
+        JsonNode fields = suggestion.path("fields");
 
         // 3. Java keeps only the rules the data supports
         SchemaValidationService.Checked checked = validationService.check(fields, table);

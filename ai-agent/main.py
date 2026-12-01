@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from config import settings
 from services.assessment import run_assessment
 from services.llm_client import ask_llm
+from services.schema_suggester import suggest_schema
 from services.session_store import DatasetSession, SessionStore
 
 logging.basicConfig(
@@ -65,6 +66,13 @@ class AssessRequest(BaseModel):
     dataset_profile: dict[str, Any] | None = None
     data_quality_findings: dict[str, Any] | None = None
     schema_definition: dict[str, Any] | None = None
+
+
+class SchemaSuggestRequest(BaseModel):
+    profile_json: str
+    summary_json: str
+    dataset_title: str | None = None
+    dataset_description: str | None = None
 
 
 def _metadata_contains_schema(metadata: dict[str, Any] | None) -> bool:
@@ -350,6 +358,39 @@ async def chat(request: ChatRequest):
         raise HTTPException(
             status_code=504,
             detail=f"Chat timed out after {settings.request_timeout_seconds}s.",
+        ) from error
+    except OpenAIError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"LLM communication error: {error}",
+        ) from error
+
+
+# --------------------------------------------------
+# SCHEMA SUGGESTION (SINGLE LLM GATEWAY)
+# --------------------------------------------------
+
+@app.post("/schema/suggest")
+async def suggest_dataset_schema(request: SchemaSuggestRequest):
+    try:
+        return await asyncio.wait_for(
+            suggest_schema(
+                profile_json=request.profile_json,
+                summary_json=request.summary_json,
+                dataset_title=request.dataset_title,
+                dataset_description=request.dataset_description,
+            ),
+            timeout=settings.request_timeout_seconds,
+        )
+    except asyncio.TimeoutError as error:
+        raise HTTPException(
+            status_code=504,
+            detail=f"Schema suggestion timed out after {settings.request_timeout_seconds}s.",
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Invalid LLM schema response: {error}",
         ) from error
     except OpenAIError as error:
         raise HTTPException(
