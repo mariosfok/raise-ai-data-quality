@@ -39,6 +39,16 @@ SEVERITIES = ["low", "medium", "high"]
 MAX_ROWS_PER_FINDING = 50
 MAX_FINDINGS = 40
 
+# Tools whose checks are purely deterministic rules/patterns (as opposed to LLM semantic judgment).
+DETERMINISTIC_TOOLS = {
+    "assess_data_quality",
+    "validate_schema",
+    "detect_duplicates",
+    "detect_pii",
+    "check_fair_metadata",
+    "check_temporal_consistency",
+}
+
 
 ASSESS_SYSTEM_PROMPT = """
 You are the autonomous Data Quality Agent of the RAISE Suite.
@@ -55,7 +65,7 @@ RULES:
    - plausibility: values that are technically valid but unrealistic (extreme outliers, impossible combinations)
    - privacy: personally identifiable information (PII) such as emails, phone numbers, IBANs, IP addresses, or personal identifier columns (GDPR risk)
 4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme.
-5. Spring Boot rule-based findings are hints. Include them only if the tool results confirm them.
+5. Spring Boot rule-based findings are hints only. Never repeat them without row-level tool evidence, and never report the same problem twice with different wording for the same column and dimension.
 6. Prefer fewer, well-evidenced findings over many vague ones.
 
 /no_think
@@ -142,11 +152,41 @@ def _evidence_matches(cell: Any, evidence: list[str]) -> bool:
     return False
 
 
+def _extract_java_hint_keys(
+    data_quality_findings: dict[str, Any] | None,
+) -> set[tuple[str, str | None]]:
+    """Extract (dimension, column) pairs already reported by Java deterministic checks."""
+    keys: set[tuple[str, str | None]] = set()
+    if not isinstance(data_quality_findings, dict):
+        return keys
+    raw_list = data_quality_findings.get("findings")
+    if not isinstance(raw_list, list):
+        return keys
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        dim = str(item.get("dimension") or "").lower().strip()
+        col = item.get("column")
+        col_str = str(col).strip() if col not in (None, "", "null") else None
+        if dim:
+            keys.add((dim, col_str))
+    return keys
+
+
+def _classify_origin(source_tool: str) -> str:
+    """Distinguish findings backed by deterministic tools from AI semantic findings."""
+    if source_tool.strip() in DETERMINISTIC_TOOLS:
+        return "deterministic_tool"
+    return "ai_semantic"
+
+
 def verify_findings(
     findings: list[Any],
     df: pd.DataFrame,
+    *,
+    java_findings: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Check every finding against the real DataFrame.
+    """Check every finding against the real DataFrame, tag origin, and deduplicate.
 
     Returns (accepted, rejected). Each accepted finding gets a `verification` value:
       - "verified":  the rows exist and their values match the evidence
@@ -156,7 +196,10 @@ def verify_findings(
     """
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
-    seen: set[tuple[str, Any, str]] = set()
+    seen_exact: set[tuple[str, Any, str]] = set()
+    # Track already-accepted row sets per (dimension, column) to catch reworded duplicates
+    seen_row_sets: dict[tuple[str, Any], list[set[int]]] = {}
+    java_hint_keys = _extract_java_hint_keys(java_findings)
     valid_rows = set(int(i) for i in df.index)
 
     for item in findings:
@@ -212,11 +255,37 @@ def verify_findings(
                 ok = bool(evidence) and any(_evidence_matches(c, evidence) for c in cells)
             verification = "verified" if ok else "rows_only"
 
-        key = (dimension, column, issue.lower())
-        if key in seen:
+        # Drop unverified findings that merely echo a Java deterministic hint without row evidence
+        if verification == "unverified" and (dimension, column) in java_hint_keys:
+            rejected.append({
+                "finding": item,
+                "reason": "Unverified repetition of an existing Java deterministic hint.",
+            })
             continue
-        seen.add(key)
 
+        key = (dimension, column, issue.lower())
+        if key in seen_exact:
+            rejected.append({
+                "finding": item,
+                "reason": "Duplicate finding (exact match on dimension, column, and issue).",
+            })
+            continue
+
+        # Reject reworded duplicates covering overlapping rows for the same (dimension, column)
+        row_set = set(rows)
+        dim_col_key = (dimension, column)
+        if row_set and any(row_set & prev for prev in seen_row_sets.get(dim_col_key, [])):
+            rejected.append({
+                "finding": item,
+                "reason": "Duplicate finding for the same column, dimension, and overlapping rows.",
+            })
+            continue
+
+        seen_exact.add(key)
+        if row_set:
+            seen_row_sets.setdefault(dim_col_key, []).append(row_set)
+
+        source_tool = str(item.get("source_tool") or "")
         finding = {
             "id": f"F{len(accepted) + 1}",
             "dimension": dimension,
@@ -227,7 +296,8 @@ def verify_findings(
             "evidence": evidence,
             "explanation": str(item.get("explanation") or ""),
             "recommendation": str(item.get("recommendation") or ""),
-            "source_tool": str(item.get("source_tool") or ""),
+            "source_tool": source_tool,
+            "origin": _classify_origin(source_tool),
             "verification": verification,
         }
         if invalid_rows:
@@ -339,7 +409,11 @@ async def run_assessment(
         logger.warning("Could not parse the report: %s", error)
         report = {"summary": "", "findings": [], "parse_error": str(error)}
 
-    findings, rejected = verify_findings(report["findings"], df)
+    findings, rejected = verify_findings(
+        report["findings"],
+        df,
+        java_findings=data_quality_findings,
+    )
 
     counts = {d: 0 for d in DIMENSIONS}
     for f in findings:

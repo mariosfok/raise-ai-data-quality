@@ -8,20 +8,19 @@ import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import raise_data_quality.quality.CsvTable;
 import raise_data_quality.service.analyst.AnalystSessionService;
+import raise_data_quality.service.analyst.DatasetStorageService;
 import raise_data_quality.service.analyst.PythonAgentClient;
+import raise_data_quality.service.analyst.PythonAgentException;
+import raise_data_quality.service.analyst.SessionExpiredException;
 import raise_data_quality.service.analyst.model.AnalystSession;
 import raise_data_quality.service.analyst.model.ChatMessage;
-import raise_data_quality.service.validation.DataQualityChecker;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 @Service
 public class AiAgentService {
@@ -30,18 +29,18 @@ public class AiAgentService {
 
     private final PythonAgentClient pythonAgentClient;
     private final AnalystSessionService sessionService;
-    private final DataQualityChecker dataQualityChecker;
+    private final DatasetStorageService storageService;
     private final ObjectMapper objectMapper;
 
     public AiAgentService(
             PythonAgentClient pythonAgentClient,
             AnalystSessionService sessionService,
-            DataQualityChecker dataQualityChecker,
+            DatasetStorageService storageService,
             ObjectMapper objectMapper
     ) {
         this.pythonAgentClient = pythonAgentClient;
         this.sessionService = sessionService;
-        this.dataQualityChecker = dataQualityChecker;
+        this.storageService = storageService;
         this.objectMapper = objectMapper;
     }
 
@@ -68,36 +67,28 @@ public class AiAgentService {
 
         try {
             byte[] csvBytes = file.getBytes();
-            String csvContent = new String(csvBytes, StandardCharsets.UTF_8);
-            CsvTable csvTable = CsvTable.parse(csvContent);
-
-            if (csvTable.header() == null || csvTable.header().isEmpty()) {
-                throw new IllegalArgumentException("CSV must contain column headers.");
-            }
-
             Map<String, Object> metadata = parseJsonObject(metadataFile, "Metadata");
             Map<String, Object> schemaDefinition = parseJsonObject(madmpFile, "Schema/maDMP");
 
-            // Run Java rule-based quality checks so the Python agent receives
-            // deterministic findings as initial hints.
-            Map<String, Object> javaFindings = runDeterministicChecks(csvBytes, schemaDefinition);
-
+            // Save raw CSV to disk and profile in streaming mode (no full CSV kept in Java RAM)
             AnalystSession session = sessionService.createSession(
                     filename,
-                    csvTable,
+                    csvBytes,
                     metadata,
-                    schemaDefinition,
-                    javaFindings
+                    schemaDefinition
             );
 
             try {
-                pythonAgentClient.uploadDataset(
+                // Stream raw CSV file directly to Python via multipart/form-data
+                pythonAgentClient.uploadDatasetFile(
                         session.getSessionId(),
                         filename,
-                        csvTable,
+                        session.getCsvPath(),
                         metadata,
                         schemaDefinition
                 );
+                session.markReady();
+                sessionService.saveState(session);
             } catch (RuntimeException error) {
                 sessionService.removeSession(session.getSessionId());
                 throw error;
@@ -106,12 +97,12 @@ public class AiAgentService {
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("message", "Dataset uploaded successfully.");
             response.put("sessionId", session.getSessionId());
+            response.put("status", session.getStatus().name());
             response.put("filename", filename);
-            response.put("rowCount", csvTable.rows().size());
-            response.put("columnCount", csvTable.header().size());
+            response.put("rowCount", session.getProfile().rowCount());
+            response.put("columnCount", session.getProfile().columnCount());
             response.put("metadataUploaded", metadata != null);
             response.put("schemaUploaded", schemaDefinition != null);
-            response.put("javaFindingsCount", javaFindings != null ? javaFindings.get("totalFindings") : 0);
             return response;
 
         } catch (IOException error) {
@@ -123,16 +114,42 @@ public class AiAgentService {
     // AUTONOMOUS DATA QUALITY ASSESSMENT
     // --------------------------------------------------
 
-    public Map<String, Object> assess(String sessionId, boolean includeJavaHints) {
+    public PythonAgentClient.AgentAssessResponse assess(String sessionId) {
         validateSession(sessionId);
         AnalystSession session = sessionService.getSession(sessionId);
 
-        return pythonAgentClient.assess(
-                session.getSessionId(),
-                session.getProfile(),
-                includeJavaHints ? session.getDataQualityFindings() : null,
-                session.getSchemaDefinition()
-        );
+        session.markAnalyzing();
+        sessionService.saveState(session);
+        try {
+            // If Python lost its in-memory session (e.g. restart/TTL), re-sync raw CSV from disk once
+            PythonAgentClient.AgentAssessResponse response = executeWithSessionResync(
+                    session,
+                    () -> pythonAgentClient.assess(
+                            session.getSessionId(),
+                            session.getProfile(),
+                            null,
+                            session.getSchemaDefinition()
+                    )
+            );
+            @SuppressWarnings("unchecked")
+            Map<String, Object> assessmentMap = objectMapper.convertValue(response, Map.class);
+            session.markCompleted(assessmentMap);
+            sessionService.saveState(session);
+            return response;
+        } catch (RuntimeException error) {
+            session.markFailed(error.getMessage());
+            sessionService.saveState(session);
+            throw error;
+        }
+    }
+
+    /**
+     * Converts the typed AgentAssessResponse to a Map for EvaluationService compatibility.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> assessAsMap(String sessionId) {
+        PythonAgentClient.AgentAssessResponse response = assess(sessionId);
+        return objectMapper.convertValue(response, Map.class);
     }
 
     // --------------------------------------------------
@@ -147,19 +164,19 @@ public class AiAgentService {
 
         AnalystSession session = sessionService.getSession(sessionId);
 
-        // Send the question along with session context and previous chat history to Python
-        PythonAgentClient.AgentChatResponse chatResponse = pythonAgentClient.askDetailed(
-                session.getSessionId(),
-                question,
-                session.getProfile(),
-                session.getDataQualityFindings(),
-                session.getSchemaDefinition(),
-                session.getHistory()
+        PythonAgentClient.AgentChatResponse chatResponse = executeWithSessionResync(
+                session,
+                () -> pythonAgentClient.askDetailed(
+                        session.getSessionId(),
+                        question,
+                        session.getProfile(),
+                        null,
+                        session.getSchemaDefinition(),
+                        session.getHistory()
+                )
         );
 
-        // Save both the user's question and the agent's answer only after Python succeeds
-        session.addMessage(new ChatMessage("user", question));
-        session.addMessage(new ChatMessage("assistant", chatResponse.answer()));
+        sessionService.recordChatTurn(session, question, chatResponse.answer());
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("sessionId", session.getSessionId());
@@ -172,33 +189,62 @@ public class AiAgentService {
     }
 
     // --------------------------------------------------
-    // DATASET PREVIEW (FOR UI TABLE HIGHLIGHTING)
+    // DATASET PREVIEW (STREAMED FROM DISK FOR UI TABLE HIGHLIGHTING)
     // --------------------------------------------------
 
     public Map<String, Object> getDatasetPreview(String sessionId, int limit) {
         validateSession(sessionId);
         AnalystSession session = sessionService.getSession(sessionId);
-        CsvTable table = session.getDataset();
 
-        int safeLimit = Math.max(1, Math.min(limit, 500));
-        List<List<String>> allRows = table.rows();
-        int count = Math.min(allRows.size(), safeLimit);
-
-        List<Map<String, Object>> previewRows = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            Map<String, Object> rowItem = new LinkedHashMap<>();
-            rowItem.put("rowNumber", i + 1); // 1-based to match Python agent findings
-            rowItem.put("values", allRows.get(i));
-            previewRows.add(rowItem);
-        }
+        DatasetStorageService.PreviewResult preview =
+                storageService.readPreview(session.getCsvPath(), limit);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("sessionId", session.getSessionId());
         response.put("filename", session.getFilename());
-        response.put("totalRows", allRows.size());
-        response.put("returnedRows", previewRows.size());
-        response.put("columns", table.header());
-        response.put("rows", previewRows);
+        response.put("totalRows", session.getProfile().rowCount());
+        response.put("returnedRows", preview.rows().size());
+        response.put("columns", preview.columns());
+        response.put("rows", preview.rows());
+        return response;
+    }
+
+    // --------------------------------------------------
+    // SESSION LIST & STATUS
+    // --------------------------------------------------
+
+    public List<Map<String, Object>> listSessions() {
+        return sessionService.listSessions().stream()
+                .map(session -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("sessionId", session.getSessionId());
+                    item.put("filename", session.getFilename());
+                    item.put("status", session.getStatus().name());
+                    item.put("rowCount", session.getProfile() != null ? session.getProfile().rowCount() : 0);
+                    item.put("columnCount", session.getProfile() != null ? session.getProfile().columnCount() : 0);
+                    item.put("createdAt", session.getCreatedAt().toString());
+                    item.put("lastAccessed", session.getLastAccessed().toString());
+                    item.put("historySize", session.getHistory().size());
+                    item.put("hasAssessment", session.getLastAssessment() != null);
+                    return item;
+                })
+                .toList();
+    }
+
+    public Map<String, Object> getSessionStatus(String sessionId) {
+        validateSession(sessionId);
+        AnalystSession session = sessionService.getSession(sessionId);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("sessionId", session.getSessionId());
+        response.put("filename", session.getFilename());
+        response.put("status", session.getStatus().name());
+        response.put("createdAt", session.getCreatedAt().toString());
+        response.put("lastAccessed", session.getLastAccessed().toString());
+        response.put("historySize", session.getHistory().size());
+        if (session.getLastError() != null) {
+            response.put("lastError", session.getLastError());
+        }
         return response;
     }
 
@@ -209,7 +255,7 @@ public class AiAgentService {
     public Map<String, Object> deleteDataset(String sessionId) {
         validateSession(sessionId);
         sessionService.removeSession(sessionId);
-        pythonAgentClient.deleteDataset(sessionId);
+        pythonAgentClient.deleteDatasetSafe(sessionId);
 
         return Map.of(
                 "sessionId", sessionId,
@@ -221,44 +267,51 @@ public class AiAgentService {
     // HELPERS
     // --------------------------------------------------
 
-    private Map<String, Object> runDeterministicChecks(
-            byte[] csvBytes,
-            Map<String, Object> schemaDefinition
-    ) {
+    /**
+     * Runs a Python agent call and, if Python reports 404 (session expired or Python restarted),
+     * re-uploads the raw CSV file from local disk once and retries the call.
+     */
+    private <T> T executeWithSessionResync(AnalystSession session, Supplier<T> action) {
         try {
-            JsonNode schemaNode = schemaDefinition != null
-                    ? objectMapper.valueToTree(schemaDefinition)
-                    : objectMapper.createObjectNode().put("type", "object");
-
-            DataQualityChecker.ValidationResult result = dataQualityChecker.validate(
-                    () -> new ByteArrayInputStream(csvBytes),
-                    schemaNode,
-                    Map.of()
-            );
-
-            List<Map<String, Object>> compactFindings = new ArrayList<>();
-            int limit = Math.min(result.findings().size(), 80);
-            for (int i = 0; i < limit; i++) {
-                DataQualityChecker.Finding f = result.findings().get(i);
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("dimension", f.dimension());
-                item.put("column", f.column());
-                item.put("issue", f.issue());
-                item.put("batch", f.batch());
-                item.put("value", f.value());
-                item.put("severity", f.severity());
-                item.put("explanation", f.explanation());
-                compactFindings.add(item);
+            return action.get();
+        } catch (PythonAgentException error) {
+            if (!"PYTHON_SESSION_NOT_FOUND".equals(error.getErrorCode())) {
+                throw error;
             }
 
-            Map<String, Object> summary = new LinkedHashMap<>();
-            summary.put("totalFindings", result.findings().size());
-            summary.put("truncated", result.findings().size() > limit);
-            summary.put("findings", compactFindings);
-            return summary;
-        } catch (Exception error) {
-            log.warn("Deterministic pre-check skipped due to error: {}", error.getMessage());
-            return null;
+            if (!storageService.exists(session.getCsvPath())) {
+                sessionService.removeSession(session.getSessionId());
+                throw new SessionExpiredException(
+                        "Dataset file is no longer available for recovery. Please upload the dataset again.",
+                        error
+                );
+            }
+
+            log.warn(
+                    "Python session {} not found (expired or restarted). Re-syncing raw CSV from disk...",
+                    session.getSessionId()
+            );
+
+            pythonAgentClient.uploadDatasetFile(
+                    session.getSessionId(),
+                    session.getFilename(),
+                    session.getCsvPath(),
+                    session.getMetadata(),
+                    session.getSchemaDefinition()
+            );
+
+            try {
+                return action.get();
+            } catch (PythonAgentException retryError) {
+                if ("PYTHON_SESSION_NOT_FOUND".equals(retryError.getErrorCode())) {
+                    sessionService.removeSession(session.getSessionId());
+                    throw new SessionExpiredException(
+                            "Session expired and could not be recovered. Please upload the dataset again.",
+                            retryError
+                    );
+                }
+                throw retryError;
+            }
         }
     }
 

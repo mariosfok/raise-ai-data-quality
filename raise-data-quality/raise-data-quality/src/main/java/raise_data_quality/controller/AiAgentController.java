@@ -10,8 +10,13 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 
+import raise_data_quality.dto.ApiErrorResponse;
 import raise_data_quality.service.AiAgentService;
+import raise_data_quality.service.analyst.PythonAgentClient;
+import raise_data_quality.service.analyst.PythonAgentException;
+import raise_data_quality.service.analyst.SessionExpiredException;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -45,11 +50,8 @@ public class AiAgentController {
     // --------------------------------------------------
 
     @PostMapping("/assess/{sessionId}")
-    public Map<String, Object> assessDataset(
-            @PathVariable String sessionId,
-            @RequestParam(value = "includeJavaHints", defaultValue = "false") boolean includeJavaHints
-    ) {
-        return aiAgentService.assess(sessionId, includeJavaHints);
+    public PythonAgentClient.AgentAssessResponse assessDataset(@PathVariable String sessionId) {
+        return aiAgentService.assess(sessionId);
     }
 
     // --------------------------------------------------
@@ -82,6 +84,20 @@ public class AiAgentController {
     }
 
     // --------------------------------------------------
+    // SESSION LIST & STATUS
+    // --------------------------------------------------
+
+    @GetMapping("/sessions")
+    public List<Map<String, Object>> listSessions() {
+        return aiAgentService.listSessions();
+    }
+
+    @GetMapping("/datasets/{sessionId}/status")
+    public Map<String, Object> sessionStatus(@PathVariable String sessionId) {
+        return aiAgentService.getSessionStatus(sessionId);
+    }
+
+    // --------------------------------------------------
     // DELETE DATASET
     // --------------------------------------------------
 
@@ -94,21 +110,56 @@ public class AiAgentController {
     // ERROR HANDLING
     // --------------------------------------------------
 
+    @ExceptionHandler(SessionExpiredException.class)
+    public ResponseEntity<ApiErrorResponse> sessionExpired(SessionExpiredException error) {
+        return ResponseEntity
+                .status(HttpStatus.GONE)
+                .body(new ApiErrorResponse(
+                        "SESSION_EXPIRED",
+                        error.getMessage(),
+                        "spring-boot",
+                        false
+                ));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException error) {
+    public ResponseEntity<ApiErrorResponse> badRequest(IllegalArgumentException error) {
         return ResponseEntity
                 .badRequest()
-                .body(Map.of("error", error.getMessage()));
+                .body(new ApiErrorResponse(
+                        "INVALID_REQUEST",
+                        error.getMessage(),
+                        "spring-boot",
+                        false
+                ));
+    }
+
+    @ExceptionHandler(PythonAgentException.class)
+    public ResponseEntity<ApiErrorResponse> pythonAgentError(PythonAgentException error) {
+        // Propagate the exact HTTP status and structured error contract from PythonAgentClient
+        return ResponseEntity
+                .status(error.getHttpStatus())
+                .body(new ApiErrorResponse(
+                        error.getErrorCode(),
+                        error.getMessage(),
+                        error.getSource(),
+                        error.isRetryable()
+                ));
     }
 
     @ExceptionHandler({
             IllegalStateException.class,
             RestClientException.class
     })
-    public ResponseEntity<Map<String, String>> aiError(Exception error) {
+    public ResponseEntity<ApiErrorResponse> aiError(Exception error) {
         return ResponseEntity
                 .status(HttpStatus.BAD_GATEWAY)
-                .body(Map.of("error", "Python AI Agent failed: " + error.getMessage()));
+                .body(new ApiErrorResponse(
+                        "AI_AGENT_ERROR",
+                        "Python AI Agent failed: " + error.getMessage(),
+                        "spring-boot",
+                        true
+                ));
     }
 
     // --------------------------------------------------

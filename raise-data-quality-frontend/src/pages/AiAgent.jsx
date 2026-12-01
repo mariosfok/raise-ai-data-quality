@@ -30,7 +30,6 @@ export default function AiAgent() {
   const [preview, setPreview] = useState(null);
 
   // Autonomous assessment state
-  const [includeJavaHints, setIncludeJavaHints] = useState(false);
   const [assessment, setAssessment] = useState(null);
 
   // Chat state
@@ -92,7 +91,7 @@ export default function AiAgent() {
     setError('');
     setAssessing(true);
     try {
-      const report = await assessAgentDataset(session.sessionId, includeJavaHints);
+      const report = await assessAgentDataset(session.sessionId);
       setAssessment(report);
     } catch (err) {
       setError(err.message);
@@ -208,7 +207,6 @@ export default function AiAgent() {
               <span><strong>File:</strong> {session.filename}</span>
               <span><strong>Rows:</strong> {session.rowCount}</span>
               <span><strong>Columns:</strong> {session.columnCount}</span>
-              <span><strong>Java Hints:</strong> {session.javaFindingsCount ?? 0}</span>
               {session.metadataUploaded && <span className="agent-pill">Metadata</span>}
               {session.schemaUploaded && <span className="agent-pill">maDMP / Schema</span>}
             </div>
@@ -236,15 +234,6 @@ export default function AiAgent() {
             </div>
 
             <div className="agent-assess-controls">
-              <label className="agent-checkbox">
-                <input
-                  type="checkbox"
-                  checked={includeJavaHints}
-                  onChange={(e) => setIncludeJavaHints(e.target.checked)}
-                />
-                Include Java hints
-              </label>
-
               <button
                 type="button"
                 className="primary-button"

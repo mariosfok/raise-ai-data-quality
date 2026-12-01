@@ -42,3 +42,6 @@ Thumbs.db
 
 # Local backup of the backend repository
 /raise-data-quality-backend/
+
+# Runtime CSV session storage
+**/storage/

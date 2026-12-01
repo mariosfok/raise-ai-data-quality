@@ -5,11 +5,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
+import raise_data_quality.dto.ApiErrorResponse;
 import raise_data_quality.evaluation.EvaluationResult;
 import raise_data_quality.evaluation.EvaluationService;
 import raise_data_quality.evaluation.GroundTruth;
 import raise_data_quality.service.AiAgentService;
 import raise_data_quality.service.AiAnalysisService;
+import raise_data_quality.service.analyst.PythonAgentException;
+import raise_data_quality.service.analyst.SessionExpiredException;
 
 import java.util.Map;
 
@@ -61,15 +64,13 @@ public class EvaluationController {
 
     /**
      * Evaluates the autonomous Python AI Agent (/assess) against a GroundTruth.
-     * Set includeJavaHints=false to benchmark the agent alone, or true for hybrid mode.
      */
     @PostMapping(value = "/run-agent", consumes = "multipart/form-data")
     public EvaluationResult runAgentEvaluation(
             @RequestParam("dataset") MultipartFile datasetFile,
             @RequestPart("groundTruth") GroundTruth groundTruth,
             @RequestParam(value = "metadata", required = false) MultipartFile metadataFile,
-            @RequestParam(value = "madmp", required = false) MultipartFile madmpFile,
-            @RequestParam(value = "includeJavaHints", defaultValue = "false") boolean includeJavaHints
+            @RequestParam(value = "madmp", required = false) MultipartFile madmpFile
     ) {
         long startTime = System.nanoTime();
 
@@ -78,7 +79,7 @@ public class EvaluationController {
         int totalRows = ((Number) uploaded.get("rowCount")).intValue();
 
         try {
-            Map<String, Object> assessment = aiAgentService.assess(sessionId, includeJavaHints);
+            Map<String, Object> assessment = aiAgentService.assessAsMap(sessionId);
             long executionTimeMs = (System.nanoTime() - startTime) / 1_000_000;
 
             return evaluationService.evaluateAgent(
@@ -96,17 +97,31 @@ public class EvaluationController {
         }
     }
 
+    @ExceptionHandler(SessionExpiredException.class)
+    public ResponseEntity<ApiErrorResponse> sessionExpired(SessionExpiredException e) {
+        return ResponseEntity
+                .status(HttpStatus.GONE)
+                .body(new ApiErrorResponse("SESSION_EXPIRED", e.getMessage(), "spring-boot", false));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Object> badRequest(IllegalArgumentException e) {
+    public ResponseEntity<ApiErrorResponse> badRequest(IllegalArgumentException e) {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(Map.of("error", e.getMessage()));
+                .body(new ApiErrorResponse("INVALID_REQUEST", e.getMessage(), "spring-boot", false));
+    }
+
+    @ExceptionHandler(PythonAgentException.class)
+    public ResponseEntity<ApiErrorResponse> pythonAgentError(PythonAgentException e) {
+        return ResponseEntity
+                .status(e.getHttpStatus())
+                .body(new ApiErrorResponse(e.getErrorCode(), e.getMessage(), e.getSource(), e.isRetryable()));
     }
 
     @ExceptionHandler({IllegalStateException.class, RestClientException.class})
-    public ResponseEntity<Object> agentError(Exception e) {
+    public ResponseEntity<ApiErrorResponse> agentError(Exception e) {
         return ResponseEntity
                 .status(HttpStatus.BAD_GATEWAY)
-                .body(Map.of("error", "AI Agent evaluation failed: " + e.getMessage()));
+                .body(new ApiErrorResponse("AI_AGENT_ERROR", "AI Agent evaluation failed: " + e.getMessage(), "spring-boot", true));
     }
 }

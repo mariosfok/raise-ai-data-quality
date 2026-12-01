@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 from typing import Any, Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 
@@ -167,6 +168,70 @@ async def upload_dataset(request: DatasetUploadRequest):
         schema_definition=request.schema_definition,
         metadata=request.metadata,
     )
+
+
+@app.post("/datasets/upload")
+async def upload_dataset_file(
+    session_id: str = Form(...),
+    file: UploadFile = File(...),
+    metadata_json: str | None = Form(None),
+    schema_definition_json: str | None = Form(None),
+):
+    """Receive a raw CSV file via multipart/form-data (avoids JSON row-array overhead)."""
+    clean_session_id = session_id.strip()
+    if not clean_session_id:
+        raise HTTPException(status_code=400, detail="Session ID cannot be empty.")
+
+    filename = (file.filename or "dataset.csv").strip()
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only CSV files are supported.")
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+
+    try:
+        # Read all cells as strings without auto-converting empty cells to NaN
+        # so all 20 analysis tools inspect the exact raw values.
+        df = pd.read_csv(
+            io.BytesIO(raw_bytes),
+            dtype=str,
+            keep_default_na=False,
+        )
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=f"Could not parse CSV file: {error}") from error
+
+    if df.columns.empty:
+        raise HTTPException(status_code=400, detail="Dataset must contain columns.")
+
+    # Reject duplicate column headers (pandas renames duplicates automatically unless checked)
+    raw_header_line = raw_bytes.splitlines()[0].decode("utf-8-sig", errors="replace")
+    raw_headers = [h.strip().strip('"') for h in raw_header_line.split(",")]
+    if len(set(raw_headers)) != len(raw_headers):
+        raise HTTPException(status_code=400, detail="Dataset contains duplicate column names.")
+
+    metadata = _parse_optional_json_form(metadata_json, "metadata_json")
+    schema_definition = _parse_optional_json_form(schema_definition_json, "schema_definition_json")
+
+    return _store_dataframe(
+        session_id=clean_session_id,
+        filename=filename,
+        df=df,
+        schema_definition=schema_definition,
+        metadata=metadata,
+    )
+
+
+def _parse_optional_json_form(raw: str | None, field_name: str) -> dict[str, Any] | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON in {field_name}: {error}") from error
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail=f"{field_name} must be a JSON object.")
+    return parsed
 
 
 @app.get("/datasets/{session_id}")

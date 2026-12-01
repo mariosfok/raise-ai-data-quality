@@ -199,3 +199,52 @@ def test_check_temporal_consistency_clean_dates():
     result = execute_analysis_tool("check_temporal_consistency", {}, df)
     assert result["temporal_issues_found"] is False
     assert result["issues"] == []
+
+
+def test_verify_findings_tags_origin_and_deduplicates_overlapping_rows():
+    df = pd.DataFrame({
+        "age": ["25", "", "999"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    raw_findings = [
+        {
+            "dimension": "completeness",
+            "column": "age",
+            "issue": "Missing age value",
+            "severity": "medium",
+            "rows": [2],
+            "evidence": [""],
+            "explanation": "Row 2 is empty.",
+            "source_tool": "assess_data_quality",
+        },
+        {
+            # Reworded duplicate for the exact same (dimension, column, row)
+            "dimension": "completeness",
+            "column": "age",
+            "issue": "Empty cell in age column",
+            "severity": "low",
+            "rows": [2],
+            "evidence": [""],
+            "explanation": "Row 2 has no value.",
+            "source_tool": "assess_data_quality",
+        },
+        {
+            "dimension": "plausibility",
+            "column": "age",
+            "issue": "Unrealistic age value",
+            "severity": "high",
+            "rows": [3],
+            "evidence": ["999"],
+            "explanation": "Age 999 is implausible.",
+            "source_tool": "detect_numeric_outliers",
+        },
+    ]
+
+    accepted, rejected = verify_findings(raw_findings, df)
+    assert len(accepted) == 2
+    assert accepted[0]["origin"] == "deterministic_tool"
+    assert accepted[1]["origin"] == "ai_semantic"
+    assert len(rejected) == 1
+    assert "overlapping rows" in rejected[0]["reason"]
+

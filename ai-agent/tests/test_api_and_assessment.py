@@ -87,3 +87,28 @@ def test_assess_endpoint_with_mocked_llm():
     assert len(body["findings"]) == 1
     assert body["findings"][0]["verification"] == "verified"
     assert len(body["tool_trace"]) >= 4  # baseline tools ran
+
+
+def test_raw_csv_multipart_upload():
+    _reset_sessions()
+
+    csv_bytes = b"id,age\n1,30\n2,\n"
+    res = client.post(
+        "/datasets/upload",
+        data={
+            "session_id": "raw-1",
+            "metadata_json": json.dumps({"title": "People Dataset"}),
+        },
+        files={"file": ("people.csv", csv_bytes, "text/csv")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["session_id"] == "raw-1"
+    assert body["row_count"] == 2
+    assert body["column_count"] == 2
+    assert body["metadata_present"] is True
+
+    info = client.get("/datasets/raw-1")
+    assert info.status_code == 200
+    assert info.json()["columns"] == ["id", "age"]
+

@@ -51,8 +51,8 @@ export async function uploadAgentDataset(datasetFile, metadataFile = null, madmp
 /**
  * Run the autonomous 3-phase Data Quality assessment for an uploaded session.
  */
-export async function assessAgentDataset(sessionId, includeJavaHints = false) {
-  const url = `${AGENT_BASE}/assess/${encodeURIComponent(sessionId)}?includeJavaHints=${includeJavaHints}`;
+export async function assessAgentDataset(sessionId) {
+  const url = `${AGENT_BASE}/assess/${encodeURIComponent(sessionId)}`;
 
   const response = await fetch(url, {
     method: 'POST',
