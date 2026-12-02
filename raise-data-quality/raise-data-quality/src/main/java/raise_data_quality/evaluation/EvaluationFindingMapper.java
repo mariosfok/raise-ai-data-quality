@@ -17,7 +17,7 @@ public class EvaluationFindingMapper {
             Set.of("consistency", "plausibility");
 
     private static final Set<String> ALL_DIMENSIONS =
-            Set.of("completeness", "validity", "uniqueness", "consistency", "plausibility");
+            Set.of("completeness", "validity", "uniqueness", "consistency", "plausibility", "privacy");
 
     private final ObjectMapper objectMapper;
 

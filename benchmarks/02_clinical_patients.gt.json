@@ -1,0 +1,8 @@
+{
+  "datasetName": "02_clinical_patients",
+  "expectedFindings": [
+    { "dimension": "completeness", "column": "age", "batch": 1 },
+    { "dimension": "validity", "column": "blood_pressure", "batch": 1 },
+    { "dimension": "consistency", "column": "admission_date", "batch": 1 }
+  ]
+}

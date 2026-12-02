@@ -1,0 +1,7 @@
+{
+  "datasetName": "03_hr_privacy_dups",
+  "expectedFindings": [
+    { "dimension": "uniqueness", "column": "employee_id", "batch": 1 },
+    { "dimension": "privacy", "column": "email", "batch": 1 }
+  ]
+}

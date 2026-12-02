@@ -1,0 +1,17 @@
+employee_id,full_name,email,department,salary
+E001,Maria Papadopoulou,maria.papadopoulou@example.com,Engineering,42000
+E002,Nikos Georgiou,nikos.georgiou@example.com,Engineering,45000
+E003,Elena Dimitriou,elena.dimitriou@example.com,Research,48000
+E004,Kostas Petrou,kostas.petrou@example.com,Research,46000
+E005,Sofia Ioannou,sofia.ioannou@example.com,Analytics,44000
+E005,Sofia Ioannou,sofia.ioannou@example.com,Analytics,44000
+E006,Dimitris Alexiou,dimitris.alexiou@example.com,Analytics,43500
+E007,Anna Vasiliou,anna.vasiliou@example.com,Operations,39000
+E008,Giorgos Karas,giorgos.karas@example.com,Operations,40500
+E009,Katerina Zervou,katerina.zervou@example.com,Engineering,47000
+E010,Petros Makris,petros.makris@example.com,Research,49500
+E011,Eleni Sidiropoulou,eleni.sidiropoulou@example.com,Analytics,44500
+E012,Vasilis Christou,vasilis.christou@example.com,Engineering,46500
+E013,Ioanna Stavrou,ioanna.stavrou@example.com,Operations,41000
+E014,Christos Koutsos,christos.koutsos@example.com,Research,48500
+E015,Despoina Lambrou,despoina.lambrou@example.com,Analytics,43000

@@ -1,0 +1,8 @@
+{
+  "datasetName": "01_iris_semantic",
+  "expectedFindings": [
+    { "dimension": "plausibility", "column": "SepalWidthCm", "batch": 1 },
+    { "dimension": "plausibility", "column": "PetalLengthCm", "batch": 1 },
+    { "dimension": "consistency", "column": "Species", "batch": 1 }
+  ]
+}
