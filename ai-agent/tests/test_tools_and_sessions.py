@@ -248,3 +248,30 @@ def test_verify_findings_tags_origin_and_deduplicates_overlapping_rows():
     assert len(rejected) == 1
     assert "overlapping rows" in rejected[0]["reason"]
 
+
+def test_verify_findings_rejects_false_uniqueness_on_non_duplicated_outlier():
+    df = pd.DataFrame({
+        "SepalWidthCm": ["3.1", "3.6", "3.1", "43"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    raw_findings = [
+        {
+            # Outlier 43 appears only once -> must NOT be accepted as a uniqueness issue
+            "dimension": "uniqueness",
+            "column": "SepalWidthCm",
+            "issue": "Duplicate Sepal Width Values",
+            "severity": "medium",
+            "rows": [4],
+            "evidence": ["43"],
+            "explanation": "Uniqueness ratio is 0.75.",
+            "source_tool": "assess_data_quality",
+        }
+    ]
+
+    accepted, rejected = verify_findings(raw_findings, df)
+    assert accepted == []
+    assert len(rejected) == 1
+    assert "not duplicated" in rejected[0]["reason"]
+
+

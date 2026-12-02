@@ -60,11 +60,11 @@ RULES:
 3. Classify each problem in exactly one dimension:
    - completeness: missing / empty values
    - validity: values that break a type, format, range, enum or schema rule
-   - uniqueness: duplicate records or duplicate identifiers
+   - uniqueness: ONLY exact/near-duplicate full rows (confirmed by detect_duplicates) or duplicate identifier/ID columns (e.g. Id, email). NEVER report repeated numeric measurements (like SepalWidthCm=3.1) or repeated categories (like Species) as uniqueness issues; a uniqueness_ratio < 1.0 on a measurement or category column is completely normal.
    - consistency: the same thing written in different ways (case, separators, units, formats) or contradicting columns
-   - plausibility: values that are technically valid but unrealistic (extreme outliers, impossible combinations)
+   - plausibility: values that are technically valid but unrealistic (e.g. extreme outliers like 43 cm in a column whose normal values are 2.9-3.9 cm, or impossible combinations)
    - privacy: personally identifiable information (PII) such as emails, phone numbers, IBANs, IP addresses, or personal identifier columns (GDPR risk)
-4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme.
+4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme. NEVER classify an extreme outlier as a uniqueness issue.
 5. Spring Boot rule-based findings are hints only. Never repeat them without row-level tool evidence, and never report the same problem twice with different wording for the same column and dimension.
 6. Prefer fewer, well-evidenced findings over many vague ones.
 
@@ -251,6 +251,24 @@ def verify_findings(
             cells = df.loc[rows, column].tolist()
             if dimension == "completeness":
                 ok = all(_is_missing(c) for c in cells)
+            elif dimension == "uniqueness":
+                # Deterministic guardrail: a column-level uniqueness finding is only valid
+                # if at least one reported cell value actually appears more than once in that column.
+                col_counts = df[column].astype(str).str.strip().value_counts()
+                has_real_duplicate = any(
+                    not _is_missing(c) and int(col_counts.get(str(c).strip(), 0)) > 1
+                    for c in cells
+                )
+                if not has_real_duplicate:
+                    rejected.append({
+                        "finding": item,
+                        "reason": (
+                            f"Reported uniqueness issue on '{column}', but values in rows {rows} "
+                            "are not duplicated in the column."
+                        ),
+                    })
+                    continue
+                ok = bool(evidence) and any(_evidence_matches(c, evidence) for c in cells)
             else:
                 ok = bool(evidence) and any(_evidence_matches(c, evidence) for c in cells)
             verification = "verified" if ok else "rows_only"
