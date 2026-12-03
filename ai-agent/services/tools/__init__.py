@@ -525,6 +525,11 @@ def execute_analysis_tool(
             safe_args["metadata"] = session_metadata
         if not safe_args.get("schema") and session_schema:
             safe_args["schema"] = session_schema
+    if name == "detect_pii":
+        if not safe_args.get("metadata") and session_metadata:
+            safe_args["metadata"] = session_metadata
+        if not safe_args.get("schema") and session_schema:
+            safe_args["schema"] = session_schema
 
     try:
         raw_result = tool(df, **safe_args)

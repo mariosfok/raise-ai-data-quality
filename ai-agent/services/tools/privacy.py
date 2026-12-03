@@ -78,8 +78,56 @@ def _column_name_suggests_pii(column_name: str) -> bool:
     return any(phrase in normalized for phrase in PII_COLUMN_PHRASES)
 
 
-def detect_pii(df: pd.DataFrame, columns: list[str] | None = None) -> dict[str, Any]:
-    """Scan columns for potential Personally Identifiable Information (PII).
+def _normalize_personal_data_flag(value: Any) -> str | None:
+    """Normalize RDA maDMP personal_data values ('yes', 'no', 'unknown', booleans)."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        if cleaned in ("yes", "true"):
+            return "yes"
+        if cleaned in ("no", "false"):
+            return "no"
+        if cleaned == "unknown":
+            return "unknown"
+    return None
+
+
+def _extract_declared_personal_data(
+    schema: dict[str, Any] | None,
+    metadata: dict[str, Any] | None,
+) -> str | None:
+    """Read `personal_data` declaration from an uploaded RDA/RAISE maDMP or metadata dict."""
+    for doc in (schema, metadata):
+        if not isinstance(doc, dict):
+            continue
+
+        # Top-level declaration
+        direct = _normalize_personal_data_flag(doc.get("personal_data"))
+        if direct is not None:
+            return direct
+
+        # Standard RDA maDMP path: dmp.dataset[*].personal_data
+        dmp = doc.get("dmp")
+        if isinstance(dmp, dict):
+            datasets = dmp.get("dataset")
+            if isinstance(datasets, list):
+                for ds in datasets:
+                    if isinstance(ds, dict):
+                        flag = _normalize_personal_data_flag(ds.get("personal_data"))
+                        if flag is not None:
+                            return flag
+    return None
+
+
+def detect_pii(
+    df: pd.DataFrame,
+    columns: list[str] | None = None,
+    schema: dict[str, Any] | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Scan columns for potential Personally Identifiable Information (PII)
+    and cross-check findings against any uploaded maDMP `personal_data` declaration.
 
     Uses two complementary checks:
       1. Value-based regex matching (email, ipv4, phone, iban).
@@ -144,10 +192,35 @@ def detect_pii(df: pd.DataFrame, columns: list[str] | None = None) -> dict[str, 
                 "examples": non_empty.head(5).tolist(),
             })
 
-    return {
+    # Step 3: Cross-check actual PII findings against maDMP personal_data declaration
+    declared_personal_data = _extract_declared_personal_data(schema, metadata)
+    madmp_conflict: dict[str, Any] | None = None
+    if declared_personal_data == "no" and len(findings) > 0:
+        cols_list = sorted(flagged_columns)
+        madmp_conflict = {
+            "severity": "high",
+            "issue": "madmp_personal_data_contradiction",
+            "declared_in_madmp": "no",
+            "detected_pii_columns": cols_list,
+            "explanation": (
+                "The uploaded maDMP declares personal_data='no', but potential PII "
+                f"was detected in column(s): {', '.join(cols_list)}."
+            ),
+            "recommendation": (
+                "Either anonymize/remove the detected PII columns before sharing, or update "
+                "the maDMP declaration to personal_data='yes' with GDPR safeguards."
+            ),
+        }
+
+    result: dict[str, Any] = {
         "pii_detected": len(findings) > 0,
         "flagged_columns_count": len(flagged_columns),
         "flagged_columns": sorted(flagged_columns),
         "findings": findings,
+        "madmp_personal_data_declared": declared_personal_data,
+        "madmp_compliance_conflict": madmp_conflict is not None,
         **scan_meta,
     }
+    if madmp_conflict is not None:
+        result["madmp_conflict"] = madmp_conflict
+    return result

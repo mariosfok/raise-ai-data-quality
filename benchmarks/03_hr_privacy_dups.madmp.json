@@ -1,0 +1,32 @@
+{
+  "dmp": {
+    "title": "HR Research Employees Dataset DMP",
+    "description": "Anonymized workforce salary dataset for internal analytics.",
+    "created": "2026-11-24",
+    "modified": "2026-12-02",
+    "language": "eng",
+    "ethical_issues_exist": "no",
+    "dataset": [
+      {
+        "title": "HR Employees Sample",
+        "description": "Employee department and salary records.",
+        "personal_data": "no",
+        "sensitive_data": "no",
+        "payload_schema": {
+          "type": "object",
+          "properties": {
+            "employee_id": { "type": "string", "unique": true },
+            "full_name": { "type": "string" },
+            "email": { "type": "string" },
+            "department": {
+              "type": "string",
+              "enum": ["Engineering", "Research", "Analytics", "Operations"]
+            },
+            "salary": { "type": "integer", "minimum": 20000, "maximum": 100000 }
+          },
+          "required": ["employee_id", "department", "salary"]
+        }
+      }
+    ]
+  }
+}

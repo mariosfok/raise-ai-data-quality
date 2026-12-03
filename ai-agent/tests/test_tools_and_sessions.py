@@ -275,3 +275,37 @@ def test_verify_findings_rejects_false_uniqueness_on_non_duplicated_outlier():
     assert "not duplicated" in rejected[0]["reason"]
 
 
+def test_detect_pii_flags_madmp_personal_data_contradiction():
+    df = pd.DataFrame({
+        "id": ["1", "2"],
+        "email": ["alice@example.com", "bob@example.org"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    madmp_no = {
+        "dmp": {
+            "title": "Clinical Trial DMP",
+            "dataset": [{"title": "Patients", "personal_data": "no"}],
+        }
+    }
+    res_conflict = execute_analysis_tool("detect_pii", {}, df, session_schema=madmp_no)
+    assert res_conflict["pii_detected"] is True
+    assert res_conflict["madmp_personal_data_declared"] == "no"
+    assert res_conflict["madmp_compliance_conflict"] is True
+    assert res_conflict["madmp_conflict"]["issue"] == "madmp_personal_data_contradiction"
+    assert res_conflict["madmp_conflict"]["severity"] == "high"
+
+    madmp_yes = {
+        "dmp": {
+            "title": "Clinical Trial DMP",
+            "dataset": [{"title": "Patients", "personal_data": "yes"}],
+        }
+    }
+    res_ok = execute_analysis_tool("detect_pii", {}, df, session_schema=madmp_yes)
+    assert res_ok["pii_detected"] is True
+    assert res_ok["madmp_personal_data_declared"] == "yes"
+    assert res_ok["madmp_compliance_conflict"] is False
+    assert "madmp_conflict" not in res_ok
+
+
+
