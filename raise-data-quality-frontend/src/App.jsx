@@ -3,22 +3,27 @@ import MainLayout from './components/layout/MainLayout';
 import Dashboard from './pages/Dashboard';
 import { DatasetProvider } from './context/DatasetContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { AgentSessionProvider } from './context/AgentSessionContext';
 import DatasetUpload from './pages/DatasetUpload';
 import AiAgent from './pages/AiAgent';
+import AgentChat from './pages/AgentChat';
 
 function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
         <DatasetProvider>
-          <Routes>
-            <Route element={<MainLayout />}>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/datasets/upload" element={<DatasetUpload />} />
-              <Route path="/agent" element={<AiAgent />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          <AgentSessionProvider>
+            <Routes>
+              <Route element={<MainLayout />}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/agent" element={<AiAgent />} />
+                <Route path="/agent/chat" element={<AgentChat />} />
+                <Route path="/datasets/upload" element={<DatasetUpload />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </AgentSessionProvider>
         </DatasetProvider>
       </BrowserRouter>
     </ThemeProvider>

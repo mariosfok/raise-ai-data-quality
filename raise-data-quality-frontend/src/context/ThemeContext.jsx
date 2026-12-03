@@ -10,13 +10,11 @@ function getInitialTheme() {
       return saved;
     }
   } catch {
-    // Ignore storage errors and fall back to system preference.
+    // Ignore storage errors and fall back to RAISE default dark theme.
   }
 
-  if (globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-    return 'dark';
-  }
-  return 'light';
+  // Dark theme is the default RAISE Suite experience unless the user explicitly chooses light
+  return 'dark';
 }
 
 export function ThemeProvider({ children }) {

@@ -1,23 +1,65 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDatasets } from '../context/DatasetContext';
 import '../styles/DatasetUpload.css';
 
+const DRAFT_STORAGE_KEY = 'raise-madmp-schema-draft';
+
+// Safely restores the last generated maDMP draft and CSV metadata after a page refresh
+function loadSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export default function DatasetUpload() {
   const navigate = useNavigate();
   const { addDataset } = useDatasets();
+  const [initialDraft] = useState(loadSavedDraft);
 
   // Uploaded CSV file and optional existing maDMP template
   const [file, setFile] = useState(null);
   const [madmpFile, setMadmpFile] = useState(null);
+  const [savedFileMeta, setSavedFileMeta] = useState(initialDraft?.fileMeta || null);
+  const [savedMadmpName, setSavedMadmpName] = useState(initialDraft?.madmpName || null);
   const [dragging, setDragging] = useState(false);
 
-  // Request status and generated schema state
+  // Request status and generated schema state (restored across page refreshes)
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState(null);
-  const [editableSchema, setEditableSchema] = useState(null);
+  const [result, setResult] = useState(initialDraft?.result || null);
+  const [editableSchema, setEditableSchema] = useState(initialDraft?.editableSchema || null);
   const [copiedJson, setCopiedJson] = useState(false);
+
+  // Raw JSON editor state for direct Human-in-the-Loop maDMP customization
+  const [isEditingJson, setIsEditingJson] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState('');
+  const [jsonError, setJsonError] = useState('');
+
+  // Persist CSV metadata, generated result, and interactive edits to localStorage
+  useEffect(() => {
+    try {
+      if (!savedFileMeta && !result && !editableSchema) {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          fileMeta: savedFileMeta,
+          madmpName: savedMadmpName,
+          result,
+          editableSchema,
+        }),
+      );
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [savedFileMeta, savedMadmpName, result, editableSchema]);
 
   function handleFile(selectedFile) {
     setError('');
@@ -27,9 +69,11 @@ export default function DatasetUpload() {
     if (!selectedFile.name.toLowerCase().endsWith('.csv')) {
       setError('Please select a CSV file.');
       setFile(null);
+      setSavedFileMeta(null);
       return;
     }
     setFile(selectedFile);
+    setSavedFileMeta({ name: selectedFile.name, size: selectedFile.size });
   }
 
   function handleMadmpFile(selectedFile) {
@@ -39,9 +83,21 @@ export default function DatasetUpload() {
     if (!selectedFile.name.toLowerCase().endsWith('.json')) {
       setError('Please select a JSON maDMP file.');
       setMadmpFile(null);
+      setSavedMadmpName(null);
       return;
     }
     setMadmpFile(selectedFile);
+    setSavedMadmpName(selectedFile.name);
+  }
+
+  function handleResetDraft() {
+    setFile(null);
+    setMadmpFile(null);
+    setSavedFileMeta(null);
+    setSavedMadmpName(null);
+    setResult(null);
+    setEditableSchema(null);
+    setError('');
   }
 
   // Send the CSV (and optional base maDMP) to Spring Boot's /api/schema/suggest
@@ -139,7 +195,8 @@ export default function DatasetUpload() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${file?.name.replace('.csv', '') || 'suggested'}-madmp.json`;
+    const baseName = (file?.name || savedFileMeta?.name || 'suggested').replace('.csv', '');
+    link.download = `${baseName}-madmp.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -178,12 +235,52 @@ export default function DatasetUpload() {
     setTimeout(() => setCopiedJson(false), 1800);
   }
 
+  // Opens the raw JSON editor populated with the latest merged maDMP document
+  function handleStartEditJson() {
+    const current = buildUpdatedMadmp();
+    setJsonDraft(JSON.stringify(current, null, 2));
+    setJsonError('');
+    setIsEditingJson(true);
+  }
+
+  // Validates JSON syntax live on every keystroke so invalid JSON cannot be applied
+  function handleJsonDraftChange(nextText) {
+    setJsonDraft(nextText);
+    try {
+      JSON.parse(nextText);
+      setJsonError('');
+    } catch (err) {
+      setJsonError(err.message || 'Invalid JSON syntax');
+    }
+  }
+
+  // Applies valid JSON edits back into result.madmp and syncs the table above
+  function handleApplyJsonEdits() {
+    try {
+      const parsed = JSON.parse(jsonDraft);
+      const nextPayloadSchema =
+        parsed?.dmp?.dataset?.[0]?.distribution?.[0]?.payload_schema ||
+        parsed?.dmp?.dataset?.[0]?.payload_schema ||
+        parsed?.payload_schema ||
+        null;
+
+      setResult((prev) => (prev ? { ...prev, madmp: parsed } : prev));
+      if (nextPayloadSchema && typeof nextPayloadSchema === 'object') {
+        setEditableSchema(nextPayloadSchema);
+      }
+      setJsonError('');
+      setIsEditingJson(false);
+    } catch (err) {
+      setJsonError(err.message || 'Invalid JSON syntax');
+    }
+  }
+
   return (
     <main className="upload-page">
       <header className="page-header">
         <div className="header-icon">maDMP</div>
         <div>
-          <span className="eyebrow">RAISE SUITE • SCHEMA BUILDER</span>
+          <span className="eyebrow">[ raise_suite · madmp_schema_builder ]</span>
           <h1>maDMP Schema Generator</h1>
           <p>
             Infer validation rules from your CSV, customize required fields and
@@ -203,7 +300,7 @@ export default function DatasetUpload() {
           </div>
 
           <label
-            className={`dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
+            className={`dropzone ${dragging ? 'dragging' : ''} ${file || savedFileMeta ? 'has-file' : ''}`}
             onDragOver={(event) => {
               event.preventDefault();
               setDragging(true);
@@ -221,7 +318,7 @@ export default function DatasetUpload() {
               onChange={(event) => handleFile(event.target.files[0])}
               hidden
             />
-            <div className="dropzone-icon">{file ? '✓' : '↑'}</div>
+            <div className="dropzone-icon">{file || savedFileMeta ? '✓' : '↑'}</div>
             {file ? (
               <>
                 <strong>{file.name}</strong>
@@ -229,6 +326,14 @@ export default function DatasetUpload() {
                   {(file.size / 1024).toFixed(1)} KB • Ready for schema inference
                 </span>
                 <span className="change-file">Replace CSV file</span>
+              </>
+            ) : savedFileMeta ? (
+              <>
+                <strong>{savedFileMeta.name}</strong>
+                <span>
+                  {(savedFileMeta.size / 1024).toFixed(1)} KB • Restored from previous session
+                </span>
+                <span className="change-file">Click to upload a new CSV</span>
               </>
             ) : (
               <>
@@ -263,17 +368,20 @@ export default function DatasetUpload() {
               accept=".json,application/json"
               onChange={(event) => handleMadmpFile(event.target.files[0])}
             />
-            {madmpFile && (
+            {(madmpFile || savedMadmpName) && (
               <div className="selected-file">
                 <span className="selected-file-icon">JSON</span>
                 <div>
-                  <strong>{madmpFile.name}</strong>
+                  <strong>{madmpFile?.name || savedMadmpName}</strong>
                   <span>Base maDMP attached</span>
                 </div>
                 <button
                   type="button"
                   className="remove-file-btn"
-                  onClick={() => setMadmpFile(null)}
+                  onClick={() => {
+                    setMadmpFile(null);
+                    setSavedMadmpName(null);
+                  }}
                   title="Remove file"
                 >
                   ✕
@@ -291,6 +399,15 @@ export default function DatasetUpload() {
         )}
 
         <div className="form-actions">
+          {(savedFileMeta || result) && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={handleResetDraft}
+            >
+              Clear Draft
+            </button>
+          )}
           <button className="primary-button" type="submit" disabled={loading}>
             {loading ? (
               <>
@@ -428,17 +545,80 @@ export default function DatasetUpload() {
             <div className="panel-heading">
               <div>
                 <h3>Live maDMP JSON Preview</h3>
-                <p>Reflects your interactive edits above.</p>
+                <p>
+                  {isEditingJson
+                    ? 'Edit any maDMP metadata or schema rule directly. Changes sync with the table above.'
+                    : 'Reflects your interactive edits above. Switch to Edit JSON to modify any field directly.'}
+                </p>
               </div>
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => handleCopyJson(buildUpdatedMadmp())}
-              >
-                {copiedJson ? '✓ Copied' : 'Copy JSON'}
-              </button>
+              <div className="json-toolbar-actions">
+                {isEditingJson ? (
+                  <>
+                    <span
+                      className={`json-status-badge ${
+                        jsonError ? 'json-status-badge--error' : 'json-status-badge--ok'
+                      }`}
+                    >
+                      {jsonError ? '✗ Invalid JSON' : '✓ Valid JSON'}
+                    </span>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => {
+                        setIsEditingJson(false);
+                        setJsonError('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn chip-btn--apply"
+                      disabled={Boolean(jsonError)}
+                      onClick={handleApplyJsonEdits}
+                    >
+                      Apply Changes
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={handleStartEditJson}
+                    >
+                      Edit JSON
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => handleCopyJson(buildUpdatedMadmp())}
+                    >
+                      {copiedJson ? '✓ Copied' : 'Copy JSON'}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-            <pre>{JSON.stringify(buildUpdatedMadmp(), null, 2)}</pre>
+
+            {isEditingJson ? (
+              <div className="json-editor-wrap">
+                {jsonError && (
+                  <div className="json-error-banner" role="alert">
+                    Syntax error: {jsonError}
+                  </div>
+                )}
+                <textarea
+                  className={`json-editor-textarea ${jsonError ? 'has-error' : ''}`}
+                  value={jsonDraft}
+                  onChange={(e) => handleJsonDraftChange(e.target.value)}
+                  spellCheck={false}
+                  aria-label="Editable maDMP JSON"
+                />
+              </div>
+            ) : (
+              <pre>{JSON.stringify(buildUpdatedMadmp(), null, 2)}</pre>
+            )}
           </div>
         </section>
       )}
