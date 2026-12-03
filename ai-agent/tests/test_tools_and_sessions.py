@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import pandas as pd
 
-from services.assessment import parse_report, verify_findings
+from services.assessment import extract_baseline_findings, parse_report, verify_findings
 from services.session_store import DatasetSession, SessionStore
 from services.tools import execute_analysis_tool
 
@@ -306,6 +306,67 @@ def test_detect_pii_flags_madmp_personal_data_contradiction():
     assert res_ok["madmp_personal_data_declared"] == "yes"
     assert res_ok["madmp_compliance_conflict"] is False
     assert "madmp_conflict" not in res_ok
+
+
+def test_extract_baseline_findings_recovers_omitted_duplicates_dates_and_pii():
+    df = pd.DataFrame({
+        "patient_id": ["P001", "P002", "P002", "P004"],
+        "age": ["45", "38", "38", ""],
+        "admission_date": ["2024-03-01", "2024-03-10", "2024-03-10", "2024-03-12"],
+        "discharge_date": ["2024-03-05", "2024-03-07", "2024-03-07", "2024-03-15"],
+        "contact_email": [
+            "a@clinic.org", "b@clinic.org", "b@clinic.org", "d@clinic.org",
+        ],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    baseline = {
+        "detect_duplicates": execute_analysis_tool("detect_duplicates", {}, df),
+        "check_temporal_consistency": execute_analysis_tool("check_temporal_consistency", {}, df),
+        "detect_pii": execute_analysis_tool("detect_pii", {}, df),
+        "assess_data_quality": execute_analysis_tool("assess_data_quality", {}, df),
+    }
+
+    # Even if the LLM omitted everything, deterministic baseline findings recover all 4 issues
+    extras = extract_baseline_findings(baseline, existing_findings=[])
+    accepted, rejected = verify_findings(extras, df)
+    dims = {f["dimension"] for f in accepted}
+    assert {"uniqueness", "consistency", "privacy", "completeness"} <= dims
+    assert all(f["verification"] == "verified" for f in accepted)
+    assert rejected == []
+
+    # If the LLM already reported uniqueness on rows [2, 3], it must NOT be duplicated
+    llm_already_found = [{
+        "dimension": "uniqueness",
+        "column": "patient_id",
+        "issue": "Duplicate patient_id P002",
+        "severity": "high",
+        "rows": [2, 3],
+        "evidence": ["P002"],
+        "explanation": "Duplicate record.",
+        "source_tool": "detect_duplicates",
+    }]
+    extras_dedup = extract_baseline_findings(baseline, existing_findings=llm_already_found)
+    assert all(f["dimension"] != "uniqueness" for f in extras_dedup)
+
+
+def test_extract_baseline_findings_empty_on_clean_dataset():
+    df = pd.DataFrame({
+        "sensor_id": ["S01", "S02", "S03"],
+        "temperature_c": ["21.5", "22.0", "21.8"],
+        "recorded_date": ["2024-05-01", "2024-05-02", "2024-05-03"],
+    })
+    df.index = pd.RangeIndex(start=1, stop=len(df) + 1)
+
+    baseline = {
+        "detect_duplicates": execute_analysis_tool("detect_duplicates", {}, df),
+        "check_temporal_consistency": execute_analysis_tool("check_temporal_consistency", {}, df),
+        "detect_pii": execute_analysis_tool("detect_pii", {}, df),
+        "assess_data_quality": execute_analysis_tool("assess_data_quality", {}, df),
+    }
+
+    assert extract_baseline_findings(baseline, existing_findings=[]) == []
+
 
 
 

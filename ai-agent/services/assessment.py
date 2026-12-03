@@ -246,7 +246,12 @@ def verify_findings(
         if not rows:
             verification = "unverified"
         elif column is None:
-            verification = "rows_only"
+            # Verify dataset-level duplicate findings directly against the DataFrame rows
+            if dimension == "uniqueness" and len(rows) >= 2:
+                subset_df = df.loc[rows].astype("string").fillna("<NA>").apply(lambda s: s.str.strip())
+                verification = "verified" if bool(subset_df.duplicated(keep=False).all()) else "rows_only"
+            else:
+                verification = "rows_only"
         else:
             cells = df.loc[rows, column].tolist()
             if dimension == "completeness":
@@ -350,6 +355,216 @@ async def request_report(messages: list[dict[str, Any]]) -> str:
 
 
 # --------------------------------------------------
+# DETERMINISTIC BASELINE FALLBACK SYNTHESIS
+# --------------------------------------------------
+
+def _has_overlapping_finding(
+    existing: list[Any],
+    *,
+    dimension: str,
+    rows: list[int],
+    columns: set[str] | None = None,
+) -> bool:
+    """Return True if an LLM finding already covers this dimension, column(s), and rows."""
+    row_set = set(rows)
+    for item in existing:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("dimension") or "").lower().strip() != dimension:
+            continue
+        item_col = item.get("column")
+        item_col_str = str(item_col).strip() if item_col not in (None, "", "null") else None
+        if columns is not None and item_col_str not in columns:
+            continue
+        raw_rows = item.get("rows") if isinstance(item.get("rows"), list) else []
+        item_rows = {int(r) for r in raw_rows if str(r).isdigit()}
+        if not row_set or not item_rows or (row_set & item_rows):
+            return True
+    return False
+
+
+def extract_baseline_findings(
+    baseline: dict[str, Any],
+    existing_findings: list[Any],
+) -> list[dict[str, Any]]:
+    """Convert high-confidence deterministic baseline tool hits into finding dicts.
+
+    Small local LLMs sometimes omit confirmed tool hits when synthesizing many
+    issues at once. Appending these deterministic findings *after* LLM findings
+    guarantees high recall while letting LLM explanations win when already present.
+    """
+    extras: list[dict[str, Any]] = []
+
+    # 1. Exact full-row duplicates (detect_duplicates)
+    dups = baseline.get("detect_duplicates")
+    if isinstance(dups, dict) and dups.get("redundant_duplicate_rows", 0) > 0:
+        for grp in dups.get("duplicate_groups_sample") or []:
+            rows = [int(r) for r in (grp.get("row_indices") or [])]
+            if not rows or _has_overlapping_finding(existing_findings, dimension="uniqueness", rows=rows):
+                continue
+            sample_vals = grp.get("values") or {}
+            first_val = next((str(v) for v in sample_vals.values() if v not in (None, "")), "")
+            extras.append({
+                "dimension": "uniqueness",
+                "column": None,
+                "issue": f"Exact duplicate rows detected ({len(rows)} occurrences)",
+                "severity": "high",
+                "rows": rows,
+                "evidence": [first_val] if first_val else [],
+                "explanation": (
+                    f"Rows {rows} are exact full-row duplicates across all columns."
+                ),
+                "recommendation": "Review and deduplicate the repeated rows to preserve dataset integrity.",
+                "source_tool": "detect_duplicates",
+            })
+
+    # 2. Temporal consistency issues (check_temporal_consistency)
+    temporal = baseline.get("check_temporal_consistency")
+    if isinstance(temporal, dict):
+        for item in temporal.get("issues") or []:
+            col = item.get("column")
+            rel_col = item.get("related_column")
+            issue_code = item.get("issue")
+            rows = [int(r) for r in (item.get("row_indices") or [])]
+            examples = [str(e) for e in (item.get("examples") or [])][:5]
+            if not col or not rows:
+                continue
+            col_group = {col} | ({rel_col} if rel_col else set())
+            if _has_overlapping_finding(existing_findings, dimension="consistency", rows=rows, columns=col_group):
+                continue
+
+            if issue_code == "inverted_date_range":
+                extras.append({
+                    "dimension": "consistency",
+                    "column": col,
+                    "issue": f"Inverted date range: {col} occurs before {rel_col}",
+                    "severity": "high",
+                    "rows": rows,
+                    "evidence": examples,
+                    "explanation": (
+                        f"In row(s) {rows}, '{col}' is earlier than '{rel_col}' "
+                        f"(examples: {', '.join(examples)})."
+                    ),
+                    "recommendation": f"Verify and correct the chronological order of '{rel_col}' and '{col}'.",
+                    "source_tool": "check_temporal_consistency",
+                })
+            elif issue_code == "mixed_date_formats":
+                extras.append({
+                    "dimension": "consistency",
+                    "column": col,
+                    "issue": f"Mixed date formats in '{col}'",
+                    "severity": "medium",
+                    "rows": rows,
+                    "evidence": examples,
+                    "explanation": f"Column '{col}' contains multiple date formats (examples: {', '.join(examples)}).",
+                    "recommendation": "Standardize all dates in this column to ISO 8601 (YYYY-MM-DD).",
+                    "source_tool": "check_temporal_consistency",
+                })
+            elif issue_code == "implausible_or_future_dates":
+                extras.append({
+                    "dimension": "plausibility",
+                    "column": col,
+                    "issue": f"Implausible or future dates in '{col}'",
+                    "severity": "high",
+                    "rows": rows,
+                    "evidence": examples,
+                    "explanation": f"Column '{col}' has dates outside the plausible year range in row(s) {rows}.",
+                    "recommendation": "Inspect and correct the out-of-range dates.",
+                    "source_tool": "check_temporal_consistency",
+                })
+
+    # 3. Pattern-confirmed PII (detect_pii) — skip loose column-name guesses to avoid false positives
+    pii = baseline.get("detect_pii")
+    if isinstance(pii, dict) and pii.get("pii_detected"):
+        madmp_conflict = bool(pii.get("madmp_compliance_conflict"))
+        for item in pii.get("findings") or []:
+            if item.get("detection_method") != "pattern":
+                continue
+            col = item.get("column")
+            rows = [int(r) for r in (item.get("row_indices") or [])]
+            examples = [str(e) for e in (item.get("examples") or [])][:5]
+            pii_type = str(item.get("pii_type") or "PII")
+            if not col or not rows:
+                continue
+            if _has_overlapping_finding(existing_findings, dimension="privacy", rows=rows, columns={col}):
+                continue
+            conflict_note = (
+                " This directly contradicts the maDMP declaration personal_data='no'."
+                if madmp_conflict else ""
+            )
+            extras.append({
+                "dimension": "privacy",
+                "column": col,
+                "issue": f"Personal data ({pii_type}) detected in '{col}'",
+                "severity": "high",
+                "rows": rows,
+                "evidence": examples,
+                "explanation": (
+                    f"Column '{col}' contains {item.get('count', len(rows))} values matching "
+                    f"the '{pii_type}' PII pattern.{conflict_note}"
+                ),
+                "recommendation": "Remove, mask, or anonymize this column before sharing the dataset.",
+                "source_tool": "detect_pii",
+            })
+
+    # 4. Missing values & invalid non-numeric/placeholder values (assess_data_quality)
+    dq = baseline.get("assess_data_quality")
+    dims = dq.get("dimensions") if isinstance(dq, dict) else None
+    if isinstance(dims, dict):
+        # 4a. Completeness: missing values
+        for item in (dims.get("completeness") or {}).get("details") or []:
+            col = item.get("column")
+            rows = [int(r) for r in (item.get("row_indices") or [])]
+            if not col or not rows:
+                continue
+            if _has_overlapping_finding(existing_findings, dimension="completeness", rows=rows, columns={col}):
+                continue
+            extras.append({
+                "dimension": "completeness",
+                "column": col,
+                "issue": f"Missing values in '{col}'",
+                "severity": "medium",
+                "rows": rows,
+                "evidence": [""],
+                "explanation": (
+                    f"Column '{col}' has {item.get('missing_count', len(rows))} missing value(s) "
+                    f"({item.get('missing_percentage', 0)}%) in row(s) {rows}."
+                ),
+                "recommendation": f"Inspect missing entries in '{col}' and decide whether to impute or flag them.",
+                "source_tool": "assess_data_quality",
+            })
+
+        # 4b. Validity: non-numeric values in numeric columns & suspicious placeholders
+        for item in (dims.get("validity") or {}).get("details") or []:
+            issue_code = item.get("issue")
+            if issue_code not in {"non_numeric_values_in_numeric_column", "suspicious_placeholder_values"}:
+                continue
+            col = item.get("column")
+            rows = [int(r) for r in (item.get("row_indices") or [])]
+            raw_examples = item.get("examples") or {}
+            examples = list(raw_examples.keys())[:5] if isinstance(raw_examples, dict) else [str(e) for e in raw_examples][:5]
+            if not col or not rows:
+                continue
+            if _has_overlapping_finding(existing_findings, dimension="validity", rows=rows, columns={col}):
+                continue
+            extras.append({
+                "dimension": "validity",
+                "column": col,
+                "issue": f"Invalid non-numeric or placeholder value(s) in '{col}'",
+                "severity": "medium",
+                "rows": rows,
+                "evidence": examples,
+                "explanation": (
+                    f"Column '{col}' contains invalid value(s) {examples} in row(s) {rows}."
+                ),
+                "recommendation": f"Replace placeholder/invalid values in '{col}' with valid data or explicit nulls.",
+                "source_tool": "assess_data_quality",
+            })
+
+    return extras
+
+
+# --------------------------------------------------
 # MAIN ENTRY
 # --------------------------------------------------
 
@@ -427,8 +642,13 @@ async def run_assessment(
         logger.warning("Could not parse the report: %s", error)
         report = {"summary": "", "findings": [], "parse_error": str(error)}
 
+    # Merge LLM findings first, then append any high-confidence deterministic baseline
+    # findings that the LLM omitted (e.g., exact duplicates, inverted dates, pattern PII).
+    baseline_extras = extract_baseline_findings(baseline, report["findings"])
+    combined_findings = list(report["findings"]) + baseline_extras
+
     findings, rejected = verify_findings(
-        report["findings"],
+        combined_findings,
         df,
         java_findings=data_quality_findings,
     )
