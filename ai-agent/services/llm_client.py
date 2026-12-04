@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -220,6 +221,49 @@ async def _create_completion(messages: list[dict[str, Any]], **extra: Any):
     )
 
 
+# Patterns for internal model tags that must never be shown raw to the user.
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
+_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>.*?(?:</tool_call>|$)", flags=re.DOTALL | re.IGNORECASE)
+
+
+def _clean_final_answer(text: str) -> str:
+    """Strip leaked <think> or raw <tool_call> XML tags from a model reply."""
+    cleaned = _THINK_TAG_RE.sub("", text or "")
+    cleaned = _TOOL_CALL_TAG_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+async def _finalize_answer(raw_content: str, messages: list[dict[str, Any]]) -> str:
+    """Ensure the user always receives a clean text answer, never raw <tool_call> XML."""
+    cleaned = _clean_final_answer(raw_content)
+    if cleaned:
+        return cleaned
+
+    # The model only emitted raw <tool_call> tags (e.g. an unknown tool or after tool limit).
+    # Ask once more WITHOUT tools so it summarizes the evidence already collected.
+    logger.warning("Model emitted raw tool_call/empty text; requesting clean plain-text recovery.")
+    recovery_messages = [
+        *messages,
+        {
+            "role": "user",
+            "content": (
+                "Do NOT output <tool_call> tags or attempt to call any more tools. "
+                "Write a clear, direct plain-text answer to the user's question using ONLY "
+                "the tool results already collected above."
+            ),
+        },
+    ]
+    recovery = await _create_completion(recovery_messages)
+    recovered_text = _clean_final_answer(recovery.choices[0].message.content or "")
+    if recovered_text:
+        return recovered_text
+
+    return (
+        "I collected the tool results but the model could not format a final explanation. "
+        "Please try rephrasing or asking a more specific question."
+    )
+
+
 async def run_tool_loop(
     messages: list[dict[str, Any]],
     df: pd.DataFrame,
@@ -238,7 +282,7 @@ async def run_tool_loop(
         assistant_message = response.choices[0].message
 
         if not assistant_message.tool_calls:
-            return assistant_message.content or ""
+            return await _finalize_answer(assistant_message.content or "", messages)
 
         messages.append(assistant_message.model_dump(exclude_none=True))
 
@@ -276,10 +320,13 @@ async def run_tool_loop(
     # Iteration limit reached: ask for a final answer without tools.
     messages.append({
         "role": "user",
-        "content": "Tool limit reached. Give your final answer now, using only the tool results above.",
+        "content": (
+            "Tool limit reached. Do NOT output <tool_call> tags or call any more tools. "
+            "Give your final plain-text answer now, using only the tool results above."
+        ),
     })
     response = await _create_completion(messages)
-    return response.choices[0].message.content or ""
+    return await _finalize_answer(response.choices[0].message.content or "", messages)
 
 
 # --------------------------------------------------

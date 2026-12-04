@@ -2,6 +2,7 @@
 
 > Autonomous AI-powered Data Quality Assessment, Interactive Data Analyst Chat, and FAIR/maDMP Schema Governance for the **RAISE Suite** — powered by local LLMs (LM Studio) with deterministic row-level verification.
 
+![CI](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)

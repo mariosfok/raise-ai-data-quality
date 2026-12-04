@@ -368,5 +368,45 @@ def test_extract_baseline_findings_empty_on_clean_dataset():
     assert extract_baseline_findings(baseline, existing_findings=[]) == []
 
 
+def test_run_tool_loop_recovers_from_leaked_tool_call_tag():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+    from services.llm_client import run_tool_loop
+
+    df = pd.DataFrame({"heart_rate_bpm": ["72", "350"]})
+    df.index = pd.RangeIndex(start=1, stop=3)
+
+    # First call leaks raw <tool_call> XML with no structured tool_calls;
+    # recovery call returns a clean human-readable explanation.
+    leaked = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(
+            tool_calls=None,
+            content='<tool_call> {"name": "check_dataset_health", "arguments": {"columns": ["heart_rate_bpm"]}} </tool_call>',
+        ))]
+    )
+    clean = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(
+            tool_calls=None,
+            content="Row 2 has heart_rate_bpm = 350, which is an extreme outlier.",
+        ))]
+    )
+
+    with patch("services.llm_client._create_completion", new=AsyncMock(side_effect=[leaked, clean])):
+        answer = asyncio.run(
+            run_tool_loop(
+                [{"role": "user", "content": "Explain heart_rate_bpm outlier"}],
+                df,
+                session_schema=None,
+                cache={},
+                trace=[],
+                max_iterations=3,
+            )
+        )
+
+    assert "<tool_call>" not in answer
+    assert "350" in answer
+
+
 
 
