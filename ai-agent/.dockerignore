@@ -1,0 +1,11 @@
+# Exclude local Windows virtual environment and caches from the Linux Docker image
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+.git/
+
+# Never bake local secrets or environment files into the image
+.env
+.env.*

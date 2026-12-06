@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: raise-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-raise_dq}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-raise_dq}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ai-agent:
+    build:
+      context: ./ai-agent
+    container_name: raise-ai-agent
+    ports:
+      - "8001:8001"
+    environment:
+      LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-lm-studio}
+      LM_STUDIO_MODEL: ${LM_STUDIO_MODEL:-qwen/qwen3-4b-2507}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./raise-data-quality/raise-data-quality
+    container_name: raise-backend
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-agent:
+        condition: service_healthy
+    environment:
+      AGENT_BASE_URL: http://ai-agent:8001
+      AI_BASE_URL: http://host.docker.internal:1234
+      AI_MODEL: ${LM_STUDIO_MODEL:-qwen/qwen3-4b-2507}
+      SESSION_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-raise_dq}
+      SESSION_DB_USERNAME: ${POSTGRES_USER:-postgres}
+      SESSION_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - backend_storage:/app/storage
+
+  frontend:
+    build:
+      context: ./raise-data-quality-frontend
+    container_name: raise-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  backend_storage:

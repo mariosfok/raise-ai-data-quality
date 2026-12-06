@@ -1,0 +1,4 @@
+# Exclude local dependencies and build artifacts so the container does a clean Linux build
+node_modules/
+dist/
+.git/

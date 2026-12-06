@@ -1,0 +1,8 @@
+# Exclude compiled output, IDE files, and local uploaded datasets
+target/
+.idea/
+storage/
+.git/
+
+# Never bake local secrets or environment-specific overrides into the image
+src/main/resources/application-local.properties

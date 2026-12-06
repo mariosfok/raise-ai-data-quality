@@ -48,3 +48,6 @@ Thumbs.db
 
 # Local Spring Boot secrets / DB credentials
 **/application-local.properties
+
+# Local Docker Compose environment overrides
+.env
