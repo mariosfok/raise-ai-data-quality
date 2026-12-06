@@ -1,102 +1,102 @@
 # RAISE AI Data Quality
 
-> Autonomous AI-powered Data Quality Assessment, Interactive Data Analyst Chat, and FAIR/maDMP Schema Governance for the **RAISE Suite** — powered by local LLMs (LM Studio) with deterministic row-level verification.
+> Autonomous AI-powered **Data Quality Assessment**, **Interactive Data Analyst Chat**, and **FAIR / maDMP Schema Governance** for the **RAISE Suite** — combining deterministic Python analytics with local OpenAI-compatible LLMs and row-level verification.
 
-![CI](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml/badge.svg)
-![Java](https://img.shields.io/badge/Java-21-orange)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-brightgreen)
+[![CI](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml/badge.svg)](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-teal)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Vite](https://img.shields.io/badge/Vite-8-646cff)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-6db33f)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ed)
 
 ---
 
 ## Overview
 
-**RAISE AI Data Quality** is a polyglot web application developed for research data quality assurance within the **RAISE Suite**. It combines deterministic Python/pandas analysis tools with a local OpenAI-compatible LLM (via **LM Studio**) so researchers can inspect tabular datasets privately without sending sensitive data to external cloud APIs.
+**RAISE AI Data Quality** is a full-stack, containerized data quality evaluation platform built for research datasets within the **RAISE Suite** ecosystem. It pairs deterministic `pandas` / `scikit-learn` tools with a local OpenAI-compatible LLM (via **LM Studio**) so sensitive tabular datasets can be audited without leaving the local environment.
 
-Every AI-generated quality finding passes through a **row-level DataFrame verification gate** (`verify_findings`) to prevent LLM hallucinations and guarantee that reported row indices and cell values exist in the real dataset.
-
----
-
-## Key Features
-
-- **3-Phase Autonomous Data Quality Assessment**
-  1. **Baseline**: Runs deterministic tools (`dataset_overview`, `assess_data_quality`, `detect_duplicates`, `detect_suspicious_relationships`, `detect_pii`, `check_fair_metadata`, `check_temporal_consistency`, and `validate_schema` when a schema/maDMP is attached).
-  2. **Agentic Investigation**: The LLM inspects baseline outputs and invokes additional tools (`query_rows`, `detect_numeric_outliers`, `detect_categorical_and_pattern_anomalies`, etc.) to gather row-level evidence.
-  3. **Structured Report & Verification Gate**: Produces a structured JSON report across 6 quality dimensions — **Completeness**, **Validity**, **Uniqueness**, **Consistency**, **Plausibility**, and **Privacy (PII/GDPR)** — then verifies every finding against the live DataFrame and synthesizes any high-confidence deterministic findings omitted by the LLM.
-- **20 Read-Only Analytical Tools** (`ai-agent/services/tools/`):
-  - **Profiling**: `dataset_overview`, `profile_columns`, `get_value_distribution`
-  - **Quality, Privacy & FAIR**: `assess_data_quality`, `detect_duplicates`, `validate_schema`, `detect_pii`, `check_fair_metadata`, `check_temporal_consistency`
-  - **Statistics**: `compute_statistics`, `analyze_correlations`, `grouped_statistics`
-  - **Anomaly Detection**: `detect_numeric_outliers` (IQR, Z-score, MAD), `detect_multivariate_anomalies` (Isolation Forest), `detect_categorical_and_pattern_anomalies`
-  - **Non-Destructive Cleaning**: `suggest_cleaning_actions`, `preview_cleaning_transformation`
-  - **Support**: `compare_columns`, `detect_suspicious_relationships`, `query_rows`
-- **Interactive AI Data Analyst Chat**: Ask natural-language questions about an uploaded dataset, inspect the live tool-execution trace, and jump directly from any quality finding into chat.
-- **maDMP & Schema Governance**: Validate datasets against JSON Schema, Frictionless Table Schema, or RDA/RAISE **maDMP** (`payload_schema`), and generate schema suggestions via the single LLM gateway (`/schema/suggest`).
-- **Interactive UI with Row Highlighting & Export**: Preview uploaded CSVs with highlighted anomalous rows/cells, filter findings by dimension, toggle dark/light theme, and export reports to **Markdown** or **JSON**.
-- **Resilient Session Lifecycle**: Streaming CSV storage on disk (no full CSVs in Java RAM), optional **PostgreSQL** session & chat persistence, and automatic Python session re-sync if the AI engine restarts.
-- **Benchmarks & QLoRA Fine-Tuning**: Includes a ground-truth evaluation benchmark suite (`benchmarks/`) and a QLoRA fine-tuning pipeline (`finetuning/`) for small local models (`qwen3-4b`).
+To prevent LLM hallucinations, every AI-generated finding passes through a **row-level DataFrame verification gate** (`verify_findings`) that checks reported row indices and cell values against the live dataset before returning results to the user.
 
 ---
 
 ## Architecture
 
-```text
-React Frontend (Vite, port 5173)
-      │  HTTP / REST (proxied to /api/*)
-      ▼
-Spring Boot Backend (Java 21, port 8080)
-  • API Gateway, disk CSV storage, PostgreSQL/InMemory sessions
-  • Automatic Python session re-sync & structured ApiErrorResponse
-      │  HTTP / REST (multipart/form-data & JSON)
-      ▼
-Python FastAPI AI Agent (Python 3.12, port 8001)
-  • Single LLM Gateway & Single Data Quality Owner
-  • In-memory pandas DataFrame (1-based row index) + per-session tool_cache
-  • 20 read-only analytical tools & row-level verification gate
-      │  OpenAI-compatible API
-      ▼
-Local LLM Server (LM Studio, port 1234)
+```mermaid
+flowchart TD
+    UI["React 19 + Vite UI<br/>(Port 3000 Docker / 5173 Dev)"] -->|REST /api/*| SB["Spring Boot 4.1.1 (Java 21)<br/>API Gateway • Streaming CSV Storage • Sessions<br/>(Port 8080)"]
+    SB -->|JDBC| PG[("PostgreSQL 16<br/>Sessions & Chat History<br/>(Port 5432)")]
+    SB -->|multipart/form-data & JSON| PY["FastAPI AI Agent (Python 3.12)<br/>Single LLM Gateway • 20 Analytical Tools • Verification Gate<br/>(Port 8001)"]
+    PY -->|OpenAI-Compatible API| LLM["Local LLM Server (LM Studio)<br/>Default: qwen/qwen3-4b-2507<br/>(Port 1234)"]
 ```
 
-For full service boundaries, timeout hierarchy, and error contracts, see [`docs/ARCHITECTURE_BOUNDARIES.md`](docs/ARCHITECTURE_BOUNDARIES.md).
+- **React Frontend**: Upload CSVs/schemas, run multi-stage quality audits, inspect row-level highlights, export reports (Markdown/JSON), and chat with the AI analyst.
+- **Spring Boot Backend**: Streams uploaded CSVs to disk (no full datasets in Java RAM), manages session lifecycle and PostgreSQL persistence, and automatically re-syncs sessions if the Python service restarts.
+- **FastAPI AI Agent**: Owns all data quality tools and LLM interactions (`AsyncOpenAI`), caches tool outputs per session, and enforces row-level verification.
+
+> For service boundaries, timeout hierarchy, and error contracts, see [`docs/ARCHITECTURE_BOUNDARIES.md`](docs/ARCHITECTURE_BOUNDARIES.md).
 
 ---
 
-## Repository Structure
+## Key Features
 
-```text
-raise-ai-data-quality/
-├── raise-data-quality-frontend/      # React 19 + Vite UI (Quality Inspector, AI Chat, maDMP Editor)
-├── raise-data-quality/
-│   └── raise-data-quality/           # Spring Boot 4.1.1 (Java 21) API Gateway & Session Owner
-├── ai-agent/                         # Python 3.12 FastAPI AI Agent, 20 tools, verification gate
-├── benchmarks/                       # Ground-truth datasets, evaluation runner, and benchmark report
-├── finetuning/                       # QLoRA dataset generator & Colab training notebook (Qwen3-4B)
-└── docs/
-    └── ARCHITECTURE_BOUNDARIES.md    # Service boundaries, API contracts, and session lifecycle
-```
+- **3-Phase Autonomous Assessment**:
+  1. **Baseline** — runs deterministic profiling, duplicate, PII, FAIR metadata, temporal, and schema checks.
+  2. **Agentic Investigation** — the LLM inspects baseline results and calls additional tools to gather row-level evidence.
+  3. **Structured Report & Verification Gate** — outputs findings across 6 dimensions (**Completeness**, **Validity**, **Uniqueness**, **Consistency**, **Plausibility**, **Privacy/PII**) and verifies every finding against the live DataFrame.
+- **20 Read-Only Analytical Tools**: Modular `pandas` / `scikit-learn` toolkit for profiling, statistics, anomaly detection (IQR, Z-score, MAD, Isolation Forest), PII/GDPR checks, and non-destructive cleaning previews.
+- **Interactive AI Data Analyst Chat**: Natural-language Q&A over uploaded datasets with server-side chat history, live tool-execution traces, and one-click jump from any finding to chat.
+- **maDMP & Schema Governance**: Validate datasets against JSON Schema, Frictionless Table Schema, or RDA/RAISE **maDMP** (`payload_schema`), and generate schema suggestions via `/schema/suggest`.
+- **Benchmarks & QLoRA Fine-Tuning**: Ground-truth evaluation suite (`benchmarks/`) and a Python JSONL dataset generator + QLoRA fine-tuning workflow (`finetuning/`) for `Qwen3-4B`.
 
----
+<details>
+<summary><strong>View all 20 analytical tools (<code>ai-agent/services/tools/</code>)</strong></summary>
 
-## Prerequisites
+| Category | Tools |
+| :--- | :--- |
+| **Profiling** | `dataset_overview`, `profile_columns`, `get_value_distribution` |
+| **Quality, Privacy & FAIR** | `assess_data_quality`, `detect_duplicates`, `validate_schema`, `detect_pii`, `check_fair_metadata`, `check_temporal_consistency` |
+| **Statistics** | `compute_statistics`, `analyze_correlations`, `grouped_statistics` |
+| **Anomaly Detection** | `detect_numeric_outliers` (IQR, Z-score, MAD), `detect_multivariate_anomalies` (Isolation Forest), `detect_categorical_and_pattern_anomalies` |
+| **Non-Destructive Cleaning** | `suggest_cleaning_actions`, `preview_cleaning_transformation` |
+| **Support** | `compare_columns`, `detect_suspicious_relationships`, `query_rows` |
 
-- **Java 21** (JDK 21)
-- **Python 3.12+**
-- **Node.js 20+** and `npm`
-- **LM Studio** (or any OpenAI-compatible local LLM server running on `http://localhost:1234/v1`)
-- *(Optional)* **PostgreSQL** for persistent session & chat history (falls back to in-memory storage automatically when not configured)
+</details>
 
 ---
 
 ## Quick Start
 
-### 1. Start the Local LLM Server (LM Studio)
-Load a tool-calling capable model (default configured in `ai-agent/config.py`: `qwen/qwen3-4b-2507`) and start the local server on `http://localhost:1234/v1`.
+### Prerequisites
+- **LM Studio** (or any OpenAI-compatible LLM server) running locally on `http://localhost:1234/v1` with a tool-calling model loaded (default: `qwen/qwen3-4b-2507`).
+- **Docker & Docker Compose** *(recommended)* — or Java 21, Python 3.12+, and Node.js 20+ for manual setup.
 
-You can override model/timeout settings by creating `ai-agent/.env`:
+### Option 1: Docker Compose (Recommended)
+
+Runs the full 4-service stack (**PostgreSQL 16**, **FastAPI AI Agent**, **Spring Boot Backend**, **React/Nginx Frontend**):
+
+```bash
+# 1. Optional: copy and customize environment variables (works out of the box with defaults)
+cp .env.example .env
+
+# 2. Build and start all services
+docker compose up --build
+```
+
+Open **http://localhost:3000** in your browser.
+
+<details>
+<summary><strong>Option 2: Local Development (Manual Setup)</strong></summary>
+
+#### 1. Start the Python FastAPI AI Agent (Port `8001`)
+```powershell
+cd ai-agent
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\uvicorn.exe main:app --port 8001 --reload
+```
+*(Optional)* Override LLM settings in `ai-agent/.env`:
 ```env
 LM_STUDIO_BASE_URL=http://localhost:1234/v1
 LM_STUDIO_MODEL=qwen/qwen3-4b-2507
@@ -104,29 +104,19 @@ LLM_TIMEOUT_SECONDS=120
 REQUEST_TIMEOUT_SECONDS=300
 ```
 
-### 2. Start the Python FastAPI AI Agent (Port `8001`)
-```powershell
-cd ai-agent
-python -m venv .venv
-.\.venv\Scripts\pip.exe install -r requirements.txt
-.\.venv\Scripts\uvicorn.exe main:app --port 8001 --reload
-```
-
-### 3. Start the Spring Boot Backend (Port `8080`)
-*(Optional)* To enable PostgreSQL session persistence, create a gitignored `raise-data-quality/raise-data-quality/src/main/resources/application-local.properties` file:
+#### 2. Start the Spring Boot Backend (Port `8080`)
+*(Optional)* Enable PostgreSQL persistence via gitignored `raise-data-quality/raise-data-quality/src/main/resources/application-local.properties` (falls back to in-memory storage if omitted):
 ```properties
 session.db.url=jdbc:postgresql://localhost:5432/raise_dq
 session.db.username=postgres
 session.db.password=your_password
 ```
-
-Run Spring Boot:
 ```powershell
 cd raise-data-quality\raise-data-quality
 .\mvnw.cmd spring-boot:run
 ```
 
-### 4. Start the React Frontend (Port `5173`)
+#### 3. Start the React Frontend (Port `5173`)
 ```powershell
 cd raise-data-quality-frontend
 npm install
@@ -135,47 +125,60 @@ npm run dev
 
 Open **http://localhost:5173** in your browser.
 
+</details>
+
 ---
 
-## Main API Endpoints (Spring Boot)
+## Main API Endpoints
 
-| Method & Path | Description |
+| Method & Endpoint | Description |
 | :--- | :--- |
-| `POST /api/ai/agent/upload` | Upload CSV (+ optional `metadata` and `madmp` JSON files) and start a session |
+| `POST /api/ai/agent/upload` | Upload CSV (+ optional `metadata` / `madmp` JSON) and create a session |
 | `POST /api/ai/agent/assess/{sessionId}` | Run the 3-phase autonomous data quality assessment |
-| `POST /api/ai/agent/chat` | Ask a natural-language question with server-side chat history |
+| `POST /api/ai/agent/chat` | Interactive Q&A with server-side chat history and tool trace |
 | `GET /api/ai/agent/datasets/{sessionId}/preview` | Stream first `N` rows from disk for UI table preview & highlighting |
 | `GET /api/ai/agent/sessions` | List active analysis sessions |
-| `DELETE /api/ai/agent/datasets/{sessionId}` | Delete session from Spring Boot, disk, and Python memory |
-| `POST /api/schema/suggest` | LLM-assisted maDMP `payload_schema` suggestion |
-| `POST /api/schema/validate` | Deterministic schema/maDMP validation |
+| `DELETE /api/ai/agent/datasets/{sessionId}` | Delete session across Spring Boot, disk storage, and Python memory |
+| `POST /api/schema/suggest` | LLM-assisted maDMP `payload_schema` generation |
+| `POST /api/schema/validate` | Deterministic JSON Schema / Frictionless / maDMP validation |
 | `GET /api/health` | Service health check |
 
 ---
 
-## Running Tests & Benchmarks
+## Repository Structure
 
-### Python AI Agent Tests
+```text
+raise-ai-data-quality/
+├── raise-data-quality-frontend/   # React 19 + Vite UI (Quality Inspector, AI Chat, maDMP Editor)
+├── raise-data-quality/            # Spring Boot 4.1.1 (Java 21) API Gateway & Session Persistence
+├── ai-agent/                      # Python 3.12 FastAPI AI Agent, 20 tools & verification gate
+├── benchmarks/                    # Ground-truth datasets & automated evaluation runner
+├── finetuning/                    # QLoRA JSONL dataset generator & training notebook (Qwen3-4B)
+├── docs/                          # Architecture boundaries & API contracts
+├── .github/workflows/             # GitHub Actions CI pipeline (Pytest & JUnit)
+└── docker-compose.yml             # 4-service Docker Compose stack
+```
+
+---
+
+## Testing & Benchmarks
+
 ```powershell
+# Python AI Agent (Pytest)
 cd ai-agent
 .\.venv\Scripts\python.exe -m pytest tests/test_api_and_assessment.py tests/test_tools_and_sessions.py -v
-```
 
-### Spring Boot Tests
-```powershell
+# Spring Boot Backend (JUnit / Maven)
 cd raise-data-quality\raise-data-quality
 .\mvnw.cmd test
-```
 
-### Ground-Truth Benchmark Suite
-With the Python agent and LM Studio running:
-```powershell
+# Ground-Truth Evaluation Suite (requires Python agent + LM Studio running)
 cd benchmarks
 ..\ai-agent\.venv\Scripts\python.exe run_benchmark.py
 ```
 
 ---
 
-## License
+## Academic Context
 
-Developed as a University of Macedonia (UoM) Computer Science thesis project for the **RAISE Suite**.
+Developed as a B.Sc. thesis project in Applied Informatics at the **University of Macedonia (UoM)** for the **RAISE Suite**.
