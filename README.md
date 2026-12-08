@@ -21,6 +21,25 @@ To prevent LLM hallucinations, every AI-generated finding passes through a **row
 
 ---
 
+## Screenshots
+
+### Autonomous Quality Assessment
+*3-phase assessment with dimension filtering, row-level verification badges, GDPR/maDMP conflict detection, and one-click jump to table inspection or AI chat.*
+
+![Autonomous Quality Assessment](docs/images/assessment-dashboard.jpg)
+
+### Interactive AI Data Analyst Chat
+*Context-aware Q&A linked directly to findings, with non-destructive cleaning previews and actionable recommendations.*
+
+![Interactive AI Data Analyst Chat](docs/images/ai-chat.jpg)
+
+### maDMP & Payload Schema Governance
+*LLM-assisted schema generation with interactive field constraints and live RDA/RAISE maDMP JSON preview & export.*
+
+![maDMP Payload Schema Governance](docs/images/madmp-schema.jpg)
+
+---
+
 ## Architecture
 
 ```mermaid
@@ -154,7 +173,7 @@ raise-ai-data-quality/
 ├── ai-agent/                      # Python 3.12 FastAPI AI Agent, 20 tools & verification gate
 ├── benchmarks/                    # Ground-truth datasets & automated evaluation runner
 ├── finetuning/                    # QLoRA JSONL dataset generator & training notebook (Qwen3-4B)
-├── docs/                          # Architecture boundaries & API contracts
+├── docs/                          # Architecture boundaries, API contracts & UI screenshots
 ├── .github/workflows/             # GitHub Actions CI pipeline (Pytest & JUnit)
 └── docker-compose.yml             # 4-service Docker Compose stack
 ```
@@ -162,6 +181,21 @@ raise-ai-data-quality/
 ---
 
 ## Testing & Benchmarks
+
+### Ground-Truth Evaluation Results
+
+Evaluated against 4 curated ground-truth datasets (including a clean negative control to test for LLM hallucinations) with the local `Qwen3-4B` model and the `verify_findings` gate enabled — achieving **1.00 precision (0 false positives)** across all runs:
+
+| Dataset | Expected | Predicted | False Positives | Precision | Recall | F1 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `01_iris_semantic` | 3 | 3 | 0 | 1.00 | 1.00 | **1.00** |
+| `02_clinical_patients` | 3 | 2 | 0 | 1.00 | 0.67 | **0.80** |
+| `03_hr_privacy_dups` | 2 | 1 | 0 | 1.00 | 0.50 | **0.67** |
+| `04_clean_control` *(negative control)* | 0 | 0 | 0 | — | — | **Pass (0 FP)** |
+
+> Full metrics and execution timings are available in [`benchmarks/REPORT.md`](benchmarks/REPORT.md).
+
+### Running Tests & Benchmarks
 
 ```powershell
 # Python AI Agent (Pytest)
