@@ -1086,6 +1086,115 @@
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
+/* =====================================================
+   Source Mode Tabs & Database (JDBC) Connector Form
+   ===================================================== */
+
+.source-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 18px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.source-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.source-tab:hover {
+  color: var(--text-primary);
+}
+
+.source-tab.active {
+  background: var(--bg-surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.db-connect-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.db-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.db-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-field span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.db-field input,
+.db-field select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-family: inherit;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.db-field input:focus,
+.db-field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.db-connected-panel {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.db-connected-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.db-table-picker-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.db-table-select-field {
+  flex: 1;
+}
+
 @media (max-width: 720px) {
   .dropzone-optional-row {
     grid-template-columns: 1fr;
@@ -1097,5 +1206,14 @@
 
   .preview-search-input {
     width: 100%;
+  }
+
+  .db-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .db-table-picker-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

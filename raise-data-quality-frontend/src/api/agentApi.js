@@ -99,3 +99,44 @@ export async function deleteAgentDataset(sessionId) {
 
   return parseJsonResponse(response);
 }
+
+// --------------------------------------------------
+// DATABASE JDBC CONNECTOR ENDPOINTS (/api/database/*)
+// --------------------------------------------------
+
+const DATABASE_BASE = '/api/database';
+
+/**
+ * Open a read-only JDBC connection via Spring Boot and list available tables & columns.
+ */
+export async function connectDatabase(connectionRequest) {
+  const response = await fetch(`${DATABASE_BASE}/connect`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(connectionRequest),
+  });
+
+  return parseJsonResponse(response);
+}
+
+/**
+ * Extract a table from PostgreSQL/MySQL via Spring Boot and run the full Python AI Quality Assessment.
+ */
+export async function runDatabaseQualityCheck(connectionRequest, tableName, limit = 10000) {
+  const params = new URLSearchParams({
+    table: tableName,
+    limit: String(limit),
+  });
+
+  const response = await fetch(`${DATABASE_BASE}/quality-check?${params.toString()}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(connectionRequest),
+  });
+
+  return parseJsonResponse(response);
+}

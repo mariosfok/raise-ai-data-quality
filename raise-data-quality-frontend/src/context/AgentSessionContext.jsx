@@ -4,6 +4,7 @@ import {
   assessAgentDataset,
   deleteAgentDataset,
   getAgentDatasetPreview,
+  runDatabaseQualityCheck,
   uploadAgentDataset,
 } from '../api/agentApi';
 
@@ -58,6 +59,45 @@ export function AgentSessionProvider({ children }) {
     } catch (err) {
       setError(err.message);
       return null;
+    } finally {
+      setAssessing(false);
+    }
+  }
+
+  /**
+   * Extract a table from a connected PostgreSQL/MySQL database and run
+   * the full AI Data Quality Assessment in one step, then load its preview.
+   */
+  async function assessFromDatabase(connectionRequest, tableName, limit = 10000) {
+    setError('');
+    setAssessing(true);
+    try {
+      const report = await runDatabaseQualityCheck(connectionRequest, tableName, limit);
+
+      let previewData = null;
+      if (report?.sessionId) {
+        try {
+          previewData = await getAgentDatasetPreview(report.sessionId, 100);
+        } catch {
+          previewData = null;
+        }
+      }
+
+      // Build a session object matching the same shape used by CSV uploads
+      setSession({
+        sessionId: report.sessionId,
+        filename: `${tableName} (${connectionRequest.databaseName})`,
+        rowCount: report.rowCount ?? report.row_count ?? 0,
+        columnCount: previewData?.columns?.length ?? 0,
+        source: 'DATABASE',
+      });
+      setPreview(previewData);
+      setAssessment(report);
+      setMessages([]);
+      return report;
+    } catch (err) {
+      setError(err.message);
+      throw err;
     } finally {
       setAssessing(false);
     }
@@ -119,6 +159,7 @@ export function AgentSessionProvider({ children }) {
         setError,
         uploadSession,
         runAssessment,
+        assessFromDatabase,
         sendChatQuestion,
         resetSession,
       }}

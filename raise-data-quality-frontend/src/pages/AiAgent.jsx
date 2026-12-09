@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAgentSession } from '../context/AgentSessionContext';
+import { connectDatabase } from '../api/agentApi';
 import {
   exportAssessmentJson,
   exportAssessmentMarkdown,
@@ -20,12 +21,31 @@ export default function AiAgent() {
     setError,
     uploadSession,
     runAssessment,
+    assessFromDatabase,
     resetSession,
   } = useAgentSession();
+
+  // Switch between CSV file upload and live PostgreSQL/MySQL JDBC connection
+  const [sourceMode, setSourceMode] = useState('csv');
 
   const [csvFile, setCsvFile] = useState(null);
   const [metadataFile, setMetadataFile] = useState(null);
   const [madmpFile, setMadmpFile] = useState(null);
+
+  // Database JDBC connection form state
+  const [dbForm, setDbForm] = useState({
+    dbType: 'postgresql',
+    host: 'localhost',
+    port: '5432',
+    databaseName: '',
+    schema: 'public',
+    username: 'postgres',
+    password: '',
+    limit: '10000',
+  });
+  const [dbConnecting, setDbConnecting] = useState(false);
+  const [dbConnection, setDbConnection] = useState(null);
+  const [selectedTable, setSelectedTable] = useState('');
 
   // File input refs so clearing a file also resets the native <input> value
   const csvInputRef = useRef(null);
@@ -66,8 +86,82 @@ export default function AiAgent() {
     setCsvFile(null);
     setMetadataFile(null);
     setMadmpFile(null);
+    setDbConnection(null);
+    setSelectedTable('');
     setSelectedDimension('all');
     setFocusedFinding(null);
+  }
+
+  // Update a single field in the database form and auto-adjust default port/schema on DB type switch
+  function handleDbFieldChange(field, value) {
+    setDbForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === 'dbType') {
+        next.port = value === 'mysql' ? '3306' : '5432';
+        next.schema = value === 'postgresql' ? 'public' : '';
+        next.username = value === 'mysql' ? 'root' : 'postgres';
+      }
+      return next;
+    });
+  }
+
+  // Build the JSON payload matching Spring Boot's DatabaseConnectionRequest record
+  function buildDbRequestPayload() {
+    return {
+      dbType: dbForm.dbType,
+      host: dbForm.host.trim(),
+      port: dbForm.port ? Number(dbForm.port) : null,
+      databaseName: dbForm.databaseName.trim(),
+      username: dbForm.username.trim(),
+      password: dbForm.password,
+      schema: dbForm.schema.trim() || null,
+    };
+  }
+
+  // Step 1: Test the JDBC connection and fetch available tables from PostgreSQL/MySQL
+  async function handleConnectDatabase(event) {
+    event.preventDefault();
+    setError('');
+    setDbConnection(null);
+    setSelectedTable('');
+
+    if (!dbForm.host.trim() || !dbForm.databaseName.trim() || !dbForm.username.trim()) {
+      setError('Host, Database Name, and Username are required.');
+      return;
+    }
+
+    try {
+      setDbConnecting(true);
+      const res = await connectDatabase(buildDbRequestPayload());
+      if (!res?.connected) {
+        setError(res?.message || 'Could not connect to the database.');
+        return;
+      }
+      setDbConnection(res);
+      if (Array.isArray(res.tables) && res.tables.length > 0) {
+        setSelectedTable(res.tables[0].tableName);
+      }
+    } catch (err) {
+      setError(err.message || 'Database connection failed.');
+    } finally {
+      setDbConnecting(false);
+    }
+  }
+
+  // Step 2: Extract the selected table via JDBC and run the full AI Data Quality Assessment
+  async function handleRunDatabaseAssessment() {
+    if (!selectedTable) {
+      setError('Please select a table to analyze.');
+      return;
+    }
+    try {
+      const rowLimit = Math.max(1, Number(dbForm.limit) || 10000);
+      await assessFromDatabase(buildDbRequestPayload(), selectedTable, rowLimit);
+      setSelectedDimension('all');
+      setFocusedFinding(null);
+    } catch {
+      // Error state is already handled in context
+    }
   }
 
   function handleInspectFinding(finding) {
@@ -121,12 +215,41 @@ export default function AiAgent() {
           <div className="upload-intro">
             <h2>Start a Data Quality Session</h2>
             <p className="agent-muted">
-              Stream a CSV file to the local workspace. Attach an RDA maDMP or
-              FAIR metadata file to enable schema &amp; compliance verification.
+              Stream a CSV file or connect directly to a PostgreSQL / MySQL database
+              table via read-only JDBC for AI data quality inspection.
             </p>
           </div>
 
-          <form onSubmit={handleUpload} className="upload-form">
+          {/* Source switcher: CSV File vs Live Database (JDBC) */}
+          <div className="source-tabs" role="tablist" aria-label="Dataset source">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceMode === 'csv'}
+              className={`source-tab ${sourceMode === 'csv' ? 'active' : ''}`}
+              onClick={() => {
+                setSourceMode('csv');
+                setError('');
+              }}
+            >
+              Upload CSV
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceMode === 'database'}
+              className={`source-tab ${sourceMode === 'database' ? 'active' : ''}`}
+              onClick={() => {
+                setSourceMode('database');
+                setError('');
+              }}
+            >
+              Connect Database (JDBC)
+            </button>
+          </div>
+
+          {sourceMode === 'csv' ? (
+            <form onSubmit={handleUpload} className="upload-form">
             <label className={`dropzone-primary ${csvFile ? 'has-file' : ''}`}>
               <input
                 ref={csvInputRef}
@@ -234,6 +357,153 @@ export default function AiAgent() {
               </button>
             </div>
           </form>
+          ) : (
+            <div className="db-connect-section">
+              <form onSubmit={handleConnectDatabase} className="upload-form">
+                <div className="db-form-grid">
+                  <label className="db-field">
+                    <span>Database Type</span>
+                    <select
+                      value={dbForm.dbType}
+                      onChange={(e) => handleDbFieldChange('dbType', e.target.value)}
+                    >
+                      <option value="postgresql">PostgreSQL</option>
+                      <option value="mysql">MySQL</option>
+                    </select>
+                  </label>
+
+                  <label className="db-field">
+                    <span>Host</span>
+                    <input
+                      type="text"
+                      value={dbForm.host}
+                      onChange={(e) => handleDbFieldChange('host', e.target.value)}
+                      placeholder="localhost"
+                      required
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Port</span>
+                    <input
+                      type="number"
+                      value={dbForm.port}
+                      onChange={(e) => handleDbFieldChange('port', e.target.value)}
+                      placeholder="5432"
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Database Name</span>
+                    <input
+                      type="text"
+                      value={dbForm.databaseName}
+                      onChange={(e) => handleDbFieldChange('databaseName', e.target.value)}
+                      placeholder="e.g. raise_db"
+                      required
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Schema (optional)</span>
+                    <input
+                      type="text"
+                      value={dbForm.schema}
+                      onChange={(e) => handleDbFieldChange('schema', e.target.value)}
+                      placeholder={dbForm.dbType === 'postgresql' ? 'public' : '(default)'}
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Row Limit</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100000"
+                      value={dbForm.limit}
+                      onChange={(e) => handleDbFieldChange('limit', e.target.value)}
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Username</span>
+                    <input
+                      type="text"
+                      value={dbForm.username}
+                      onChange={(e) => handleDbFieldChange('username', e.target.value)}
+                      placeholder="postgres"
+                      required
+                    />
+                  </label>
+
+                  <label className="db-field">
+                    <span>Password</span>
+                    <input
+                      type="password"
+                      value={dbForm.password}
+                      onChange={(e) => handleDbFieldChange('password', e.target.value)}
+                      placeholder="••••••••"
+                    />
+                  </label>
+                </div>
+
+                <div className="upload-footer">
+                  <button
+                    type="submit"
+                    className="secondary-button"
+                    disabled={dbConnecting || assessing}
+                  >
+                    {dbConnecting ? 'Connecting...' : 'Connect & List Tables'}
+                  </button>
+                </div>
+              </form>
+
+              {dbConnection?.connected && (
+                <div className="db-connected-panel">
+                  <div className="db-connected-header">
+                    <span className="agent-pill verified">
+                      ✓ Connected · {dbConnection.databaseProductName}
+                    </span>
+                    <span className="agent-muted">
+                      {dbConnection.tables?.length || 0} table(s) available (read-only JDBC)
+                    </span>
+                  </div>
+
+                  {dbConnection.tables?.length > 0 ? (
+                    <div className="db-table-picker-row">
+                      <label className="db-field db-table-select-field">
+                        <span>Select Table to Inspect</span>
+                        <select
+                          value={selectedTable}
+                          onChange={(e) => setSelectedTable(e.target.value)}
+                          disabled={assessing}
+                        >
+                          {dbConnection.tables.map((tbl) => (
+                            <option key={tbl.tableName} value={tbl.tableName}>
+                              {tbl.tableName} ({tbl.columns?.length || 0} columns · {tbl.tableType})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={handleRunDatabaseAssessment}
+                        disabled={assessing || !selectedTable}
+                      >
+                        {assessing ? 'Extracting & Analyzing...' : 'Extract & Run AI Assessment →'}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="agent-muted">
+                      No tables were found in this schema. Try specifying a different schema name.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       ) : (
         <section className="session-toolbar">
@@ -242,6 +512,9 @@ export default function AiAgent() {
             <strong className="session-filename">{session.filename}</strong>
             <span className="session-stat">{session.rowCount} rows</span>
             <span className="session-stat">{session.columnCount} columns</span>
+            {session.source === 'DATABASE' && (
+              <span className="agent-pill verified">Database (JDBC)</span>
+            )}
             {session.schemaUploaded && (
               <span className="agent-pill verified">maDMP Linked</span>
             )}
