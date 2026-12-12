@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     # --- LM Studio (OpenAI-compatible server) ---
     lm_studio_base_url: str = "http://localhost:1234/v1"
     lm_studio_api_key: str = "lm-studio"
-    lm_studio_model: str = "qwen/qwen3-4b-2507"
+    lm_studio_model: str = "raise-qwen3-4b-ft-v2"
 
     # --- LLM call behaviour ---
     llm_timeout_seconds: float = 120.0      # max time for ONE LLM call

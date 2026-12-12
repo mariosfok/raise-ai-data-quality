@@ -25,7 +25,7 @@ services:
     environment:
       LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
       LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-lm-studio}
-      LM_STUDIO_MODEL: ${LM_STUDIO_MODEL:-qwen/qwen3-4b-2507}
+      LM_STUDIO_MODEL: ${LM_STUDIO_MODEL:-raise-qwen3-4b-ft-v2}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -49,7 +49,7 @@ services:
     environment:
       AGENT_BASE_URL: http://ai-agent:8001
       AI_BASE_URL: http://host.docker.internal:1234
-      AI_MODEL: ${LM_STUDIO_MODEL:-qwen/qwen3-4b-2507}
+      AI_MODEL: ${LM_STUDIO_MODEL:-raise-qwen3-4b-ft-v2}
       SESSION_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-raise_dq}
       SESSION_DB_USERNAME: ${POSTGRES_USER:-postgres}
       SESSION_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
