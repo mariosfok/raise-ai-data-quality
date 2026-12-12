@@ -126,7 +126,6 @@ public class AiAgentService {
                     () -> pythonAgentClient.assess(
                             session.getSessionId(),
                             session.getProfile(),
-                            null,
                             session.getSchemaDefinition()
                     )
             );
@@ -172,7 +171,6 @@ public class AiAgentService {
                         session.getSessionId(),
                         question,
                         session.getProfile(),
-                        null,
                         session.getSchemaDefinition(),
                         session.getHistory()
                 )

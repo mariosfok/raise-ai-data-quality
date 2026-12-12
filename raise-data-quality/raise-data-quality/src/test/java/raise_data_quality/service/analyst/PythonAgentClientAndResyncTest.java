@@ -84,7 +84,7 @@ class PythonAgentClientAndResyncTest {
 
         PythonAgentException error = assertThrows(
                 PythonAgentException.class,
-                () -> client.assess("s-1", null, null, null)
+                () -> client.assess("s-1", null, null)
         );
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getHttpStatus());
@@ -108,7 +108,7 @@ class PythonAgentClientAndResyncTest {
 
         PythonAgentException error = assertThrows(
                 PythonAgentException.class,
-                () -> client.assess("s-timeout", null, null, null)
+                () -> client.assess("s-timeout", null, null)
         );
 
         assertEquals(HttpStatus.GATEWAY_TIMEOUT, error.getHttpStatus());
@@ -126,7 +126,7 @@ class PythonAgentClientAndResyncTest {
 
         PythonAgentException error = assertThrows(
                 PythonAgentException.class,
-                () -> client.assess("s-llm", null, null, null)
+                () -> client.assess("s-llm", null, null)
         );
 
         assertEquals(HttpStatus.BAD_GATEWAY, error.getHttpStatus());
@@ -145,7 +145,7 @@ class PythonAgentClientAndResyncTest {
 
         PythonAgentException error = assertThrows(
                 PythonAgentException.class,
-                () -> client.assess("s-badjson", null, null, null)
+                () -> client.assess("s-badjson", null, null)
         );
 
         assertEquals(HttpStatus.BAD_GATEWAY, error.getHttpStatus());

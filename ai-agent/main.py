@@ -58,14 +58,12 @@ class ChatRequest(BaseModel):
     session_id: str
     question: str
     dataset_profile: dict[str, Any] | None = None
-    data_quality_findings: dict[str, Any] | None = None
     schema_definition: dict[str, Any] | None = None
     history: list[ChatMessage] = Field(default_factory=list)
 
 
 class AssessRequest(BaseModel):
     dataset_profile: dict[str, Any] | None = None
-    data_quality_findings: dict[str, Any] | None = None
     schema_definition: dict[str, Any] | None = None
 
 
@@ -310,7 +308,6 @@ async def assess_dataset(session_id: str, request: AssessRequest | None = None):
             run_assessment(
                 session,
                 dataset_profile=req.dataset_profile,
-                data_quality_findings=req.data_quality_findings,
             ),
             timeout=settings.request_timeout_seconds,
         )
@@ -349,7 +346,6 @@ async def chat(request: ChatRequest):
                 df=session.dataframe,
                 cache=session.tool_cache,
                 dataset_profile=request.dataset_profile,
-                data_quality_findings=request.data_quality_findings,
                 schema_definition=effective_schema,
                 metadata=session.metadata,
                 last_assessment=session.last_assessment,

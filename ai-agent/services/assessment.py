@@ -65,7 +65,7 @@ RULES:
    - plausibility: values that are technically valid but unrealistic (e.g. extreme outliers like 43 cm in a column whose normal values are 2.9-3.9 cm, or impossible combinations)
    - privacy: personally identifiable information (PII) such as emails, phone numbers, IBANs, IP addresses, or personal identifier columns (GDPR risk)
 4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme. NEVER classify an extreme outlier as a uniqueness issue.
-5. Spring Boot rule-based findings are hints only. Never repeat them without row-level tool evidence, and never report the same problem twice with different wording for the same column and dimension.
+5. Never report the same problem twice with different wording for the same column and dimension.
 6. Prefer fewer, well-evidenced findings over many vague ones.
 
 /no_think
@@ -152,27 +152,6 @@ def _evidence_matches(cell: Any, evidence: list[str]) -> bool:
     return False
 
 
-def _extract_java_hint_keys(
-    data_quality_findings: dict[str, Any] | None,
-) -> set[tuple[str, str | None]]:
-    """Extract (dimension, column) pairs already reported by Java deterministic checks."""
-    keys: set[tuple[str, str | None]] = set()
-    if not isinstance(data_quality_findings, dict):
-        return keys
-    raw_list = data_quality_findings.get("findings")
-    if not isinstance(raw_list, list):
-        return keys
-    for item in raw_list:
-        if not isinstance(item, dict):
-            continue
-        dim = str(item.get("dimension") or "").lower().strip()
-        col = item.get("column")
-        col_str = str(col).strip() if col not in (None, "", "null") else None
-        if dim:
-            keys.add((dim, col_str))
-    return keys
-
-
 def _classify_origin(source_tool: str) -> str:
     """Distinguish findings backed by deterministic tools from AI semantic findings."""
     if source_tool.strip() in DETERMINISTIC_TOOLS:
@@ -183,8 +162,6 @@ def _classify_origin(source_tool: str) -> str:
 def verify_findings(
     findings: list[Any],
     df: pd.DataFrame,
-    *,
-    java_findings: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Check every finding against the real DataFrame, tag origin, and deduplicate.
 
@@ -199,7 +176,6 @@ def verify_findings(
     seen_exact: set[tuple[str, Any, str]] = set()
     # Track already-accepted row sets per (dimension, column) to catch reworded duplicates
     seen_row_sets: dict[tuple[str, Any], list[set[int]]] = {}
-    java_hint_keys = _extract_java_hint_keys(java_findings)
     valid_rows = set(int(i) for i in df.index)
 
     for item in findings:
@@ -277,14 +253,6 @@ def verify_findings(
             else:
                 ok = bool(evidence) and any(_evidence_matches(c, evidence) for c in cells)
             verification = "verified" if ok else "rows_only"
-
-        # Drop unverified findings that merely echo a Java deterministic hint without row evidence
-        if verification == "unverified" and (dimension, column) in java_hint_keys:
-            rejected.append({
-                "finding": item,
-                "reason": "Unverified repetition of an existing Java deterministic hint.",
-            })
-            continue
 
         key = (dimension, column, issue.lower())
         if key in seen_exact:
@@ -572,7 +540,6 @@ async def run_assessment(
     session: DatasetSession,
     *,
     dataset_profile: dict[str, Any] | None = None,
-    data_quality_findings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     df = session.dataframe
     schema = session.schema_definition
@@ -591,7 +558,6 @@ async def run_assessment(
     messages = build_context_messages(
         ASSESS_SYSTEM_PROMPT,
         dataset_profile=dataset_profile,
-        data_quality_findings=data_quality_findings,
         schema_definition=schema,
         metadata=session.metadata,
     )
@@ -650,7 +616,6 @@ async def run_assessment(
     findings, rejected = verify_findings(
         combined_findings,
         df,
-        java_findings=data_quality_findings,
     )
 
     counts = {d: 0 for d in DIMENSIONS}

@@ -210,12 +210,10 @@ public class PythonAgentClient {
     public AgentAssessResponse assess(
             String sessionId,
             CsvProfilerService.DatasetProfile profile,
-            Map<String, Object> dataQualityFindings,
             Map<String, Object> schemaDefinition
     ) {
         AgentAssessRequest request = new AgentAssessRequest(
                 profile,
-                dataQualityFindings,
                 schemaDefinition
         );
 
@@ -253,7 +251,6 @@ public class PythonAgentClient {
             String sessionId,
             String question,
             CsvProfilerService.DatasetProfile profile,
-            Map<String, Object> dataQualityFindings,
             Map<String, Object> schemaDefinition,
             List<ChatMessage> history
     ) {
@@ -266,7 +263,6 @@ public class PythonAgentClient {
                 sessionId,
                 question,
                 profile,
-                dataQualityFindings,
                 schemaDefinition,
                 messages
         );
@@ -541,7 +537,6 @@ public class PythonAgentClient {
 
     private record AgentAssessRequest(
             CsvProfilerService.DatasetProfile dataset_profile,
-            Map<String, Object> data_quality_findings,
             Map<String, Object> schema_definition
     ) {}
 
@@ -549,7 +544,6 @@ public class PythonAgentClient {
             String session_id,
             String question,
             CsvProfilerService.DatasetProfile dataset_profile,
-            Map<String, Object> data_quality_findings,
             Map<String, Object> schema_definition,
             List<AgentMessage> history
     ) {}

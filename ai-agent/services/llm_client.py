@@ -50,15 +50,14 @@ STRICT RULES:
 5. Never invent composite quality scores or ratings not returned by the tools.
 6. Cleaning suggestions and preview_cleaning_transformation are strictly non-destructive previews: they NEVER modify the stored dataset. Never say that a row has "now been filled/updated"; present them as proposed changes with before/after examples.
 7. Distinguish mean (μέση τιμή) from median (διάμεσος) accurately.
-7. If a column does not exist or data is insufficient for a method, state that clearly.
-8. Base your answer strictly on actual tool outputs and respond in the same language as the user's question.
-9. Treat uploaded metadata as contextual information about the dataset, not as observed data.
-10. Treat formal schema constraints (types, required fields, ranges, enums, patterns) as authoritative only when explicitly present in the supplied schema/maDMP.
-11. Never infer a missing value from a description. A string such as 'Unknown' or 'Flower' is not a missing value unless the dataset's missing-value convention or metadata explicitly defines it as one.
-12. When the user asks for exact row numbers or values, retrieve actual rows with query_rows or use row-level evidence returned by a tool. Do not guess from a profile summary.
-13. Distinguish metadata descriptions from validation rules. A column description alone does not define an allowed range or enum.
-14. Row numbers ("row_index") are 1-based data row numbers: row 1 is the first row after the CSV header.
-15. Findings from Spring Boot are rule-based hints. Confirm them with tools before presenting them as facts.
+8. If a column does not exist or data is insufficient for a method, state that clearly.
+9. Base your answer strictly on actual tool outputs and respond in the same language as the user's question.
+10. Treat uploaded metadata as contextual information about the dataset, not as observed data.
+11. Treat formal schema constraints (types, required fields, ranges, enums, patterns) as authoritative only when explicitly present in the supplied schema/maDMP.
+12. Never infer a missing value from a description. A string such as 'Unknown' or 'Flower' is not a missing value unless the dataset's missing-value convention or metadata explicitly defines it as one.
+13. When the user asks for exact row numbers or values, retrieve actual rows with query_rows or use row-level evidence returned by a tool. Do not guess from a profile summary.
+14. Distinguish metadata descriptions from validation rules. A column description alone does not define an allowed range or enum.
+15. Row numbers ("row_index") are 1-based data row numbers: row 1 is the first row after the CSV header.
 
 /no_think
 """
@@ -102,7 +101,6 @@ def build_context_messages(
     system_prompt: str,
     *,
     dataset_profile: dict[str, Any] | None = None,
-    data_quality_findings: dict[str, Any] | None = None,
     schema_definition: dict[str, Any] | None = None,
     metadata: dict[str, Any] | None = None,
     last_assessment: dict[str, Any] | None = None,
@@ -115,16 +113,6 @@ def build_context_messages(
         messages.append({
             "role": "system",
             "content": f"Dataset profile:\n{_format_profile_summary(dataset_profile)}",
-        })
-
-    if data_quality_findings:
-        messages.append({
-            "role": "system",
-            "content": (
-                "Rule-based data quality findings detected by Spring Boot "
-                "(hints to confirm with tools, batch = group of 100 rows):\n"
-                + to_limited_json(data_quality_findings, max_chars)
-            ),
         })
 
     if metadata:
@@ -339,7 +327,6 @@ async def ask_llm(
     df: pd.DataFrame,
     cache: dict[str, Any],
     dataset_profile: dict[str, Any] | None = None,
-    data_quality_findings: dict[str, Any] | None = None,
     schema_definition: dict[str, Any] | None = None,
     metadata: dict[str, Any] | None = None,
     last_assessment: dict[str, Any] | None = None,
@@ -349,7 +336,6 @@ async def ask_llm(
     messages = build_context_messages(
         CHAT_SYSTEM_PROMPT,
         dataset_profile=dataset_profile,
-        data_quality_findings=data_quality_findings,
         schema_definition=schema_definition,
         metadata=metadata,
         last_assessment=last_assessment,
