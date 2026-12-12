@@ -6,8 +6,7 @@ import { useAgentSession } from '../../context/AgentSessionContext';
 // Navigation items stored in one array so both links and the sliding indicator stay in sync
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', end: true },
-  { to: '/agent', label: 'Quality Inspector', end: true },
-  { to: '/agent/chat', label: 'AI Chat', end: false, showLiveDot: true },
+  { to: '/agent', label: 'Quality Inspector', end: false },
   { to: '/datasets/upload', label: 'maDMP Schema', end: true },
 ];
 
@@ -125,8 +124,8 @@ export default function Sidebar() {
             {theme === 'dark' ? '☀' : '☾'}
           </button>
 
-          <Link to={session ? '/agent/chat' : '/agent'} className="nav-cta-pill">
-            <span>{session ? 'Open Chat' : 'Inspect Dataset'}</span>
+          <Link to="/agent" className="nav-cta-pill">
+            <span>Inspect Dataset</span>
             <span className="nav-cta-arrow" aria-hidden="true">→</span>
           </Link>
         </div>

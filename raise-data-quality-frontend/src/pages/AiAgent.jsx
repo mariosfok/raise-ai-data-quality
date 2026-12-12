@@ -7,6 +7,7 @@ import {
   exportAssessmentMarkdown,
 } from '../utils/reportExport';
 import DatasetPreviewTable from '../components/agent/DatasetPreviewTable';
+import FloatingChatWidget from '../components/agent/FloatingChatWidget';
 import '../styles/AiAgent.css';
 
 export default function AiAgent() {
@@ -746,6 +747,9 @@ export default function AiAgent() {
           )}
         </section>
       )}
+
+      {/* Floating bottom-right mini chat with one-click expand to /agent/chat */}
+      <FloatingChatWidget />
     </div>
   );
 }
