@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAgentSession } from '../context/AgentSessionContext';
+import RobotIcon from '../components/agent/RobotIcon';
 import MarkdownMessage from '../components/agent/MarkdownMessage';
 import '../styles/AiAgent.css';
 
@@ -81,7 +82,7 @@ export default function AgentChat() {
       {/* Compact active dataset context header */}
       <div className="chat-context-bar">
         <div className="chat-context-left">
-          <span className="session-status-dot" aria-hidden="true" />
+          <RobotIcon variant="avatar" size={32} />
           <strong>{session.filename}</strong>
           <span className="session-stat">{session.rowCount} rows</span>
           <span className="session-stat">{session.columnCount} cols</span>

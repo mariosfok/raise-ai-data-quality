@@ -8,9 +8,267 @@
   color: var(--text-primary);
 }
 
+/* Thin scroll-progress rail pinned directly below the sticky navbar */
+.scroll-progress-track {
+  position: fixed;
+  top: 58px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 99;
+  pointer-events: none;
+  background: transparent;
+}
+
+.scroll-progress-bar {
+  width: 100%;
+  height: 100%;
+  background: var(--accent-gradient);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
 .landing-band {
   width: 100%;
   padding: 96px 24px;
+}
+
+/* ---------- Cursor-Tracking Spotlight & Micro-Tilt Cards ---------- */
+
+.interactive-card {
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.interactive-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--spot-x) var(--spot-y),
+    rgba(45, 212, 191, 0.11),
+    transparent 65%
+  );
+  transition: opacity 0.24s ease;
+}
+
+.interactive-card:hover {
+  transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.interactive-card:hover::after {
+  opacity: 1;
+}
+
+/* ---------- Meet RAISE AI Section (Intro + 3 Pillars + Greeting Banner) ---------- */
+
+.ai-section-intro {
+  text-align: center;
+  max-width: 680px;
+  margin: 0 auto 44px;
+}
+
+.ai-section-intro h2 {
+  font-size: clamp(1.9rem, 3.4vw, 2.65rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--text-primary);
+  margin-bottom: 14px;
+}
+
+.ai-section-intro p {
+  font-size: 16px;
+  line-height: 1.62;
+  color: var(--text-secondary);
+}
+
+.ai-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.ai-pillar-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-top-width: 3px;
+  border-radius: var(--radius-md);
+  padding: 22px 22px 24px;
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.reveal-block.is-visible .ai-pillar-card {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms),
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.reveal-block.is-visible .ai-pillar-card:hover {
+  transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateY(-3px);
+  transition-delay: 0ms;
+}
+
+.ai-pillar-card--plan {
+  border-top-color: var(--c-plan);
+}
+
+.ai-pillar-card--verified {
+  border-top-color: var(--c-verified);
+}
+
+.ai-pillar-card--investigate {
+  border-top-color: var(--c-investigate);
+}
+
+.ai-pillar-card h3 {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin: 10px 0 8px;
+}
+
+.ai-pillar-card p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.ai-banner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 40px 48px;
+  border-radius: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+.ai-banner-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+}
+
+.ai-banner-kicker {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+
+.ai-banner-title {
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
+.ai-banner-text {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin-bottom: 24px;
+}
+
+.ai-banner-btn {
+  --bx: 0px;
+  --by: 0px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 14.5px;
+  font-weight: 700;
+  transform: translate3d(var(--bx), var(--by), 0);
+  transition: background-color 0.16s ease, transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.ai-banner-btn:hover {
+  background: var(--accent-hover);
+  box-shadow: 0 8px 24px rgba(45, 212, 191, 0.28);
+}
+
+.ai-banner-btn:hover .btn-arrow {
+  transform: translateX(3px);
+}
+
+.ai-banner-visual {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-banner-card:hover .raise-robot-arm {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: robotWave 0.7s ease-in-out 1;
+}
+
+@keyframes robotWave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-10deg);
+  }
+  65% {
+    transform: rotate(7deg);
+  }
+}
+
+/* Staggered cascade for tool tiles & architecture layers on scroll reveal */
+.reveal-block .tool-tile {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+.reveal-block.is-visible .tool-tile {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms),
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.reveal-block.is-visible .tool-tile:hover {
+  transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateY(-3px);
+  transition-delay: 0ms;
 }
 
 .landing-band--subtle {
@@ -191,10 +449,7 @@
 }
 
 .hero-title-typed {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  flex-wrap: wrap;
+  display: inline;
 }
 
 /* Terminal block cursor */
@@ -897,6 +1152,29 @@
   margin-bottom: 16px;
 }
 
+.mission-quote {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border-left: 2px solid var(--accent);
+}
+
+.mission-step-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
 .arch-lock {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1331,6 +1609,10 @@
     gap: 36px;
   }
 
+  .ai-pillars-grid {
+    grid-template-columns: 1fr;
+  }
+
   .feature-row--reverse .feature-copy,
   .feature-row--reverse .feature-visual {
     order: initial;
@@ -1348,6 +1630,17 @@
 @media (max-width: 640px) {
   .landing-band {
     padding: 64px 16px;
+  }
+
+  .landing-band--compact {
+    padding: 40px 16px;
+  }
+
+  .ai-banner-card {
+    flex-direction: column-reverse;
+    text-align: center;
+    padding: 28px 20px;
+    gap: 24px;
   }
 
   .hero-section {
@@ -1380,8 +1673,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .reveal-block,
-  .pipeline-card {
+  .pipeline-card,
+  .reveal-block .ai-pillar-card,
+  .reveal-block .tool-tile {
     opacity: 1;
+    transform: none;
+  }
+
+  .interactive-card:hover {
     transform: none;
   }
 

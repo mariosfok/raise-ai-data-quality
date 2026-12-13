@@ -1219,7 +1219,7 @@
 }
 
 /* =====================================================
-   Floating Mini Chat Widget (Quality Inspector)
+   Floating RAISE AI Chat Widget (Global)
 ===================================================== */
 
 .floating-chat-root {
@@ -1230,36 +1230,107 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  gap: 14px;
+}
+
+.floating-chat-launcher {
+  display: flex;
+  align-items: flex-end;
   gap: 12px;
+}
+
+/* Speech bubble to the left of the peeking robot */
+.floating-chat-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.floating-chat-callout:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.floating-chat-callout-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.floating-chat-callout-close:hover {
+  color: var(--text-primary);
+}
+
+/* Wrapper so the peeking robot sits cleanly behind and grips the top edge of the pill */
+.floating-chat-fab-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 40px;
+}
+
+.floating-chat-fab-wrap.is-open {
+  padding-top: 0;
+}
+
+.floating-chat-peeker {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+  transition: transform 0.18s ease;
+}
+
+.floating-chat-fab-wrap:hover .floating-chat-peeker {
+  transform: translateX(-50%) translateY(-2px);
 }
 
 .floating-chat-fab {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
+  gap: 9px;
+  padding: 13px 20px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 227, 160, 0.35);
+  border: none;
   background: var(--accent);
   color: var(--accent-contrast);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
   letter-spacing: -0.01em;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
   transition: transform 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .floating-chat-fab:hover {
   background: var(--accent-hover);
-  transform: translateY(-2px);
   box-shadow: 0 14px 32px rgba(45, 212, 191, 0.28);
 }
 
 .floating-chat-fab.is-open {
   background: var(--bg-surface);
   color: var(--text-primary);
-  border-color: var(--border-strong);
+  border: 1px solid var(--border-strong);
+  padding: 11px 18px;
+  font-weight: 600;
 }
 
 .floating-chat-fab.is-open:hover {
@@ -1267,13 +1338,12 @@
   box-shadow: var(--shadow-md);
 }
 
-.floating-chat-fab-badge {
-  min-width: 10px;
-  height: 10px;
-  padding: 0 3px;
+.floating-chat-fab-dot {
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--c-verified);
-  color: #061318;
+  background: rgba(6, 19, 24, 0.55);
+  color: var(--accent);
   font-size: 10px;
   font-weight: 700;
   display: inline-flex;
@@ -1281,20 +1351,26 @@
   justify-content: center;
 }
 
-.floating-chat-fab-badge:not(:empty) {
-  min-width: 18px;
-  height: 18px;
+.floating-chat-fab-dot.is-active {
+  background: #061318;
 }
 
+.floating-chat-fab-dot:not(:empty) {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+}
+
+/* Chat panel matching the sleek dark/light card mockup */
 .floating-chat-panel {
-  width: 390px;
+  width: 396px;
   max-width: calc(100vw - 32px);
-  height: 520px;
+  height: 540px;
   max-height: calc(100vh - 110px);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  border-radius: 18px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1317,8 +1393,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 16px;
-  background: var(--bg-subtle);
+  padding: 14px 16px;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1331,34 +1407,21 @@
 
 .floating-chat-title strong {
   display: block;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--text-primary);
   line-height: 1.2;
 }
 
 .floating-chat-sub {
   display: block;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-verified);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 210px;
-}
-
-.floating-chat-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.floating-chat-dot.is-live {
-  background: var(--c-verified);
-  box-shadow: 0 0 0 3px var(--c-verified-soft);
 }
 
 .floating-chat-actions {
@@ -1371,9 +1434,9 @@
 .floating-chat-icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--bg-surface);
+  background: var(--bg-subtle);
   color: var(--text-secondary);
   display: grid;
   place-items: center;
@@ -1390,10 +1453,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .floating-chat-error {
@@ -1404,10 +1467,10 @@
 .floating-chat-empty {
   margin: auto 0;
   text-align: center;
-  padding: 16px 10px;
+  padding: 16px 8px;
   color: var(--text-muted);
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .floating-chat-empty strong {
@@ -1416,57 +1479,82 @@
 
 .floating-chat-prompts {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   margin-top: 14px;
 }
 
-.floating-chat-prompt-btn {
-  text-align: left;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
+/* Rounded teal-outline action pills matching Image 2 */
+.floating-chat-pill-btn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
   font-size: 12.5px;
-  line-height: 1.4;
-  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+  font-weight: 500;
+  line-height: 1.35;
+  margin-top: 10px;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.floating-chat-prompt-btn:hover:not(:disabled) {
-  border-color: var(--accent);
+.floating-chat-prompts .floating-chat-pill-btn {
+  margin-top: 0;
+}
+
+.floating-chat-pill-btn:hover:not(:disabled) {
   background: var(--accent-soft);
-  color: var(--text-primary);
 }
 
 .floating-chat-messages {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.floating-chat-msg {
+.floating-chat-bubble {
   font-size: 13.5px;
-  padding: 10px 12px;
-  max-width: 92%;
+  line-height: 1.55;
+  max-width: 90%;
+}
+
+/* User bubble: solid bright teal rounded pill with dark text */
+.floating-chat-bubble--user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 500;
+  padding: 10px 16px;
+  border-radius: 18px 18px 4px 18px;
+}
+
+/* Assistant bubble: clean card matching Image 2 */
+.floating-chat-bubble--assistant {
+  align-self: flex-start;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  padding: 12px 15px;
+  border-radius: 16px 16px 16px 4px;
 }
 
 .floating-chat-form {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--bg-subtle);
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg-surface);
   border-top: 1px solid var(--border);
 }
 
 .floating-chat-input {
   flex: 1;
   min-width: 0;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
   color: var(--text-primary);
   font-size: 13.5px;
   outline: none;
@@ -1477,23 +1565,34 @@
   border-color: var(--accent);
 }
 
-.floating-chat-send {
-  padding: 9px 14px;
-  border-radius: var(--radius-sm);
+.floating-chat-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Circular solid teal send button matching Image 2 */
+.floating-chat-send-circle {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
   border: none;
   background: var(--accent);
   color: var(--accent-contrast);
-  font-size: 13px;
-  font-weight: 600;
-  transition: background-color 0.16s ease, opacity 0.16s ease;
+  font-size: 16px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
 }
 
-.floating-chat-send:hover:not(:disabled) {
+.floating-chat-send-circle:hover:not(:disabled) {
   background: var(--accent-hover);
+  transform: translateY(-1px);
 }
 
-.floating-chat-send:disabled {
-  opacity: 0.45;
+.floating-chat-send-circle:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -1503,7 +1602,7 @@
     bottom: 16px;
   }
 
-  .floating-chat-fab-label {
+  .floating-chat-callout {
     display: none;
   }
 }

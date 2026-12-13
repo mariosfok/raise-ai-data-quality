@@ -748,7 +748,7 @@ export default function AiAgent() {
         </section>
       )}
 
-      {/* Floating bottom-right mini chat with one-click expand to /agent/chat */}
+      {/* Floating bottom-right RAISE AI mini chat (Quality Inspector only) */}
       <FloatingChatWidget />
     </div>
   );

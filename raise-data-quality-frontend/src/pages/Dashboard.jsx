@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDatasets } from '../context/DatasetContext';
 import { useAgentSession } from '../context/AgentSessionContext';
@@ -8,7 +8,29 @@ import TypedHeadline from '../components/landing/TypedHeadline';
 import VerificationGate from '../components/landing/VerificationGate';
 import PipelineFlow from '../components/landing/PipelineFlow';
 import CountUpStat from '../components/landing/CountUpStat';
+import RobotIcon from '../components/agent/RobotIcon';
 import '../styles/Landing.css';
+
+const AI_PILLARS = [
+  {
+    code: '01 · local_tools',
+    title: '20 Local Python Tools',
+    text: 'Runs pandas, scikit-learn, maDMP schema rules, PII detection, and outlier checks directly on your CSV.',
+    tone: 'plan',
+  },
+  {
+    code: '02 · zero_hallucinations',
+    title: 'DataFrame-Verified Findings',
+    text: 'Every issue is re-checked against the real table with exact 1-based row indices before being shown to you.',
+    tone: 'verified',
+  },
+  {
+    code: '03 · open_ended_chat',
+    title: 'Free-Form Analyst Chat',
+    text: 'Ask anything in plain language — statistical breakdowns, filtered rows, or non-destructive cleaning previews.',
+    tone: 'investigate',
+  },
+];
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -18,9 +40,14 @@ export default function Dashboard() {
 
   // Synchronized live telemetry shared between VerificationGate canvas and TypedHeadline
   const [liveStats, setLiveStats] = useState({ anomalies: 3, quality: 94 });
+  const [robotEyes, setRobotEyes] = useState({ x: 0, y: 0 });
   const heroRef = useRef(null);
+  const progressBarRef = useRef(null);
+  const gateWrapRef = useRef(null);
 
   // Scroll-reveal hooks for the main editorial bands
+  const { ref: aiSectionRef, isVisible: aiSectionVisible } = useReveal(0.12);
+  const { ref: pipelineRef, isVisible: pipelineVisible } = useReveal(0.14);
   const { ref: workspaceRef, isVisible: workspaceVisible } = useReveal(0.14);
   const { ref: privacyRef, isVisible: privacyVisible } = useReveal(0.14);
   const { ref: specsRef, isVisible: specsVisible } = useReveal(0.14);
@@ -28,6 +55,45 @@ export default function Dashboard() {
   const handleStatsUpdate = useCallback((stats) => {
     setLiveStats(stats);
   }, []);
+
+  // Scroll-linked progress bar & subtle hero stage parallax (60fps via rAF, no React re-renders)
+  useEffect(() => {
+    let rafId = null;
+
+    const updateOnScroll = () => {
+      rafId = null;
+      const scrollTop = window.scrollY || 0;
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
+
+      if (!prefersReduced && gateWrapRef.current) {
+        const shift = Math.min(20, scrollTop * 0.045);
+        gateWrapRef.current.style.transform = `translate3d(0, ${(-shift).toFixed(1)}px, 0)`;
+      }
+    };
+
+    const handleScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateOnScroll);
+      }
+    };
+
+    updateOnScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
+  }, [prefersReduced]);
 
   // Subtle background dot-grid parallax inside the Deep Ink hero (max +-8px)
   const handleHeroMouseMove = (event) => {
@@ -43,6 +109,46 @@ export default function Dashboard() {
     if (!heroRef.current) return;
     heroRef.current.style.setProperty('--mx', '0px');
     heroRef.current.style.setProperty('--my', '0px');
+  };
+
+  // Cursor-tracking radial spotlight & subtle 3D micro-tilt for interactive cards
+  const handleCardMouseMove = (event) => {
+    if (prefersReduced) return;
+    const card = event.currentTarget;
+    const rect = card.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const relX = x / rect.width - 0.5;
+    const relY = y / rect.height - 0.5;
+
+    card.style.setProperty('--spot-x', `${x.toFixed(1)}px`);
+    card.style.setProperty('--spot-y', `${y.toFixed(1)}px`);
+    card.style.setProperty('--tilt-x', `${(-relY * 3.5).toFixed(2)}deg`);
+    card.style.setProperty('--tilt-y', `${(relX * 3.5).toFixed(2)}deg`);
+  };
+
+  const handleCardMouseLeave = (event) => {
+    const card = event.currentTarget;
+    card.style.setProperty('--tilt-x', '0deg');
+    card.style.setProperty('--tilt-y', '0deg');
+  };
+
+  // Combines spotlight + tilt with smooth eye tracking for the waving RAISE AI robot
+  const handleBannerMouseMove = (event) => {
+    handleCardMouseMove(event);
+    if (prefersReduced) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const relX = (event.clientX - rect.left) / rect.width - 0.5;
+    const relY = (event.clientY - rect.top) / rect.height - 0.5;
+    setRobotEyes({
+      x: relX * 8,
+      y: relY * 5,
+    });
+  };
+
+  const handleBannerMouseLeave = (event) => {
+    handleCardMouseLeave(event);
+    setRobotEyes({ x: 0, y: 0 });
   };
 
   // Gentle magnetic hover offset (<= 4px) on primary CTA buttons
@@ -63,6 +169,11 @@ export default function Dashboard() {
 
   return (
     <div className="landing">
+      {/* Subtle scroll-progress rail pinned beneath the sticky navbar */}
+      <div className="scroll-progress-track" aria-hidden="true">
+        <div ref={progressBarRef} className="scroll-progress-bar" />
+      </div>
+
       {/* 1. DEEP INK HERO — TYPING COMMAND HEADLINE + VERIFICATION GATE */}
       <section
         ref={heroRef}
@@ -77,9 +188,10 @@ export default function Dashboard() {
           <TypedHeadline liveStats={liveStats} />
 
           <p className="hero-subtitle">
-            Upload your maDMP and CSV dataset. The platform understands what
-            should exist, verifies what actually exists locally, and uses AI to
-            explain every deviation — without your data ever leaving your node.
+            Upload a CSV dataset — optionally paired with a maDMP. RAISE checks
+            your data locally, verifies every finding against the real table,
+            and uses AI to explain each deviation without your data ever leaving
+            your node.
           </p>
 
           <div className="hero-actions">
@@ -107,18 +219,88 @@ export default function Dashboard() {
         </div>
 
         {/* Central Interactive Data Verification Canvas */}
-        <div className="hero-gate-wrap">
+        <div ref={gateWrapRef} className="hero-gate-wrap">
           <VerificationGate onStatsUpdate={handleStatsUpdate} />
+        </div>
+      </section>
+
+      {/* 1B. MEET RAISE AI — SHORT INTRO + 3 CAPABILITY PILLARS + INTERACTIVE GREETING CARD */}
+      <section className="landing-band">
+        <div
+          ref={aiSectionRef}
+          className={`landing-container reveal-block ${aiSectionVisible ? 'is-visible' : ''}`}
+        >
+          <div className="ai-section-intro">
+            <span className="feature-kicker feature-kicker--brand">
+              [ 01 · meet_raise_ai ]
+            </span>
+            <h2>Meet RAISE AI — your local research data analyst.</h2>
+            <p>
+              Built for privacy-first open science. RAISE AI pairs 20 deterministic
+              Python and machine-learning tools with local LLM reasoning, so you
+              can audit datasets and ask open-ended questions without your data
+              ever leaving your node.
+            </p>
+          </div>
+
+          <div className="ai-pillars-grid">
+            {AI_PILLARS.map((pillar, idx) => (
+              <div
+                key={pillar.code}
+                className={`ai-pillar-card interactive-card ai-pillar-card--${pillar.tone}`}
+                style={{ '--stagger': `${idx * 90}ms` }}
+                onMouseMove={handleCardMouseMove}
+                onMouseLeave={handleCardMouseLeave}
+              >
+                <span className="mono-tag">[ {pillar.code} ]</span>
+                <h3>{pillar.title}</h3>
+                <p>{pillar.text}</p>
+              </div>
+            ))}
+          </div>
+
+          <div
+            className="ai-banner-card interactive-card"
+            onMouseMove={handleBannerMouseMove}
+            onMouseLeave={handleBannerMouseLeave}
+          >
+            <div className="ai-banner-copy">
+              <span className="ai-banner-kicker">AI Data Analyst</span>
+              <h3 className="ai-banner-title">
+                Hi, I&apos;m RAISE AI. Ask me about your data.
+              </h3>
+              <p className="ai-banner-text">
+                Analyze datasets, check quality, and explain every issue locally.
+              </p>
+              <button
+                type="button"
+                className="ai-banner-btn"
+                onClick={() => navigate('/agent/chat')}
+                onMouseMove={handleMagneticMove}
+                onMouseLeave={handleMagneticLeave}
+              >
+                <span>Ask RAISE AI</span>
+                <span className="btn-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+
+            <div className="ai-banner-visual">
+              <RobotIcon variant="waving" size={150} eyeOffset={robotEyes} />
+            </div>
+          </div>
         </div>
       </section>
 
       {/* 2. FEATURE SHOWCASE — EXECUTABLE maDMP PIPELINE (ZIG-ZAG CONNECTED FLOW) */}
       <section className="landing-band landing-band--subtle">
-        <div className="landing-container">
+        <div
+          ref={pipelineRef}
+          className={`landing-container reveal-block ${pipelineVisible ? 'is-visible' : ''}`}
+        >
           <div className="feature-row">
             <div className="feature-copy">
               <div className="feature-kicker feature-kicker--plan">
-                [ 01 · machine_actionable_dmps ]
+                [ 02 · machine_actionable_dmps ]
               </div>
               <h2 className="feature-heading">
                 Turn static Data Management Plans into executable checks.
@@ -152,7 +334,7 @@ export default function Dashboard() {
           <div className="feature-row feature-row--reverse">
             <div className="feature-copy">
               <div className="feature-kicker feature-kicker--investigate">
-                [ 02 · interactive_workspace ]
+                [ 03 · interactive_workspace ]
               </div>
               <h2 className="feature-heading">
                 Inspect findings in the table. Discuss them in a dedicated chat.
@@ -173,7 +355,12 @@ export default function Dashboard() {
             <div className="feature-visual">
               <div className="tool-bento">
                 {/* Tile 1: Plan Sky — Quality & maDMP */}
-                <div className="tool-tile tool-tile--plan">
+                <div
+                  className="tool-tile interactive-card tool-tile--plan"
+                  style={{ '--stagger': '0ms' }}
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={handleCardMouseLeave}
+                >
                   <div className="tool-tile-head">
                     <span className="mono-tag">[ schema_rules ]</span>
                     <svg className="mini-viz" viewBox="0 0 64 24" aria-hidden="true">
@@ -189,7 +376,12 @@ export default function Dashboard() {
                 </div>
 
                 {/* Tile 2: Anomaly Coral — Anomaly Detection */}
-                <div className="tool-tile tool-tile--anomaly">
+                <div
+                  className="tool-tile interactive-card tool-tile--anomaly"
+                  style={{ '--stagger': '80ms' }}
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={handleCardMouseLeave}
+                >
                   <div className="tool-tile-head">
                     <span className="mono-tag">[ ml_outliers ]</span>
                     <svg className="mini-viz" viewBox="0 0 64 24" aria-hidden="true">
@@ -206,7 +398,12 @@ export default function Dashboard() {
                 </div>
 
                 {/* Tile 3: Signal Amber — GDPR & Privacy */}
-                <div className="tool-tile tool-tile--investigate">
+                <div
+                  className="tool-tile interactive-card tool-tile--investigate"
+                  style={{ '--stagger': '160ms' }}
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={handleCardMouseLeave}
+                >
                   <div className="tool-tile-head">
                     <span className="mono-tag">[ gdpr_scan ]</span>
                     <svg className="mini-viz" viewBox="0 0 64 24" aria-hidden="true">
@@ -221,7 +418,12 @@ export default function Dashboard() {
                 </div>
 
                 {/* Tile 4: Proof Mint — Temporal & Relations */}
-                <div className="tool-tile tool-tile--verified">
+                <div
+                  className="tool-tile interactive-card tool-tile--verified"
+                  style={{ '--stagger': '240ms' }}
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={handleCardMouseLeave}
+                >
                   <div className="tool-tile-head">
                     <span className="mono-tag">[ cross_col ]</span>
                     <svg className="mini-viz" viewBox="0 0 64 24" aria-hidden="true">
@@ -242,7 +444,7 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* 4. COMPUTE-TO-DATA PRIVACY ARCHITECTURE */}
+      {/* 4. WHY DATA QUALITY MATTERS — RAISE FAIR-BY-DESIGN MISSION */}
       <section className="landing-band landing-band--subtle">
         <div
           ref={privacyRef}
@@ -251,41 +453,59 @@ export default function Dashboard() {
           <div className="feature-row">
             <div className="feature-copy">
               <div className="feature-kicker feature-kicker--verified">
-                [ 03 · compute_to_data ]
+                [ 04 · why_data_quality_matters ]
               </div>
               <h2 className="feature-heading">
-                Algorithms travel to the data. Not the other way around.
+                Reliable science starts with processing-ready data.
               </h2>
               <p className="feature-text">
-                Following RAISE Suite&apos;s privacy-preserving paradigm, Spring Boot
-                manages local disk storage, PostgreSQL session persistence, and
-                JDBC database connectors, while FastAPI executes 20 analytical
-                tools and local LLM inference via LM Studio.
+                Open data only unlocks its value when other researchers and
+                algorithms can actually process it. Aligned with the RAISE
+                FAIR-by-Design mission, validating data quality early transforms
+                static, downloadable files into trustworthy, analysis-ready
+                research assets.
               </p>
               <ul className="feature-points">
-                <li>100% local LLM inference — zero sensitive data sent to external APIs</li>
-                <li>Streaming multipart CSV uploads with automatic session re-sync</li>
-                <li>PostgreSQL persistence for analysis lifecycle and chat audit trails</li>
+                <li>
+                  Reproducible experiments — catch silent outliers, missing
+                  tokens, and mixed formats before they skew results
+                </li>
+                <li>
+                  FAIR-by-Design interoperability — ensure datasets truly match
+                  their metadata and maDMP specifications
+                </li>
+                <li>
+                  Responsible reuse — surface accidental PII and GDPR conflicts
+                  before data is shared or processed
+                </li>
               </ul>
             </div>
 
             <div className="feature-visual">
-              <div className="arch-frame">
+              <div
+                className="arch-frame interactive-card"
+                onMouseMove={handleCardMouseMove}
+                onMouseLeave={handleCardMouseLeave}
+              >
                 <div className="arch-frame-head">
-                  <span className="mono-tag">[ local_node_boundary · zero_cloud ]</span>
-                  <span className="arch-lock">GDPR Local</span>
+                  <span className="mono-tag">[ raise_mission · fair_by_design ]</span>
+                  <span className="arch-lock">Processing-Ready</span>
                 </div>
+
+                <blockquote className="mission-quote">
+                  &ldquo;Enabling the transition from merely downloadable open
+                  data to data that is directly accessible for processing.&rdquo;
+                </blockquote>
 
                 <div className="arch-stack">
                   <div className="arch-layer arch-layer--plan">
                     <div>
-                      <strong>Spring Boot Gateway</strong>
-                      <span>Streaming Disk CSV · PostgreSQL · JDBC</span>
+                      <strong>Documented &amp; Discoverable</strong>
+                      <span>Clear metadata and executable maDMP rules replace undocumented files</span>
                     </div>
-                    <code className="arch-port">:8080</code>
+                    <span className="mission-step-tag">FAIR</span>
                   </div>
 
-                  {/* Animated local-only bus connecting Spring Boot -> FastAPI */}
                   <div className="arch-bus" aria-hidden="true">
                     <span className="arch-bus-line" />
                     <span className="arch-bus-pulse" />
@@ -293,10 +513,10 @@ export default function Dashboard() {
 
                   <div className="arch-layer arch-layer--investigate">
                     <div>
-                      <strong>FastAPI AI Engine</strong>
-                      <span>pandas · scikit-learn · 20 Read-Only Tools</span>
+                      <strong>Validated Before Processing</strong>
+                      <span>Completeness, validity, and consistency verified before algorithms run</span>
                     </div>
-                    <code className="arch-port">:8001</code>
+                    <span className="mission-step-tag">Quality</span>
                   </div>
 
                   <div className="arch-bus" aria-hidden="true">
@@ -306,10 +526,10 @@ export default function Dashboard() {
 
                   <div className="arch-layer arch-layer--verified">
                     <div>
-                      <strong>Local LM Studio Node</strong>
-                      <span>Private OpenAI-compatible inference</span>
+                      <strong>Trustworthy &amp; Reusable</strong>
+                      <span>Privacy-checked datasets ready for reliable, reproducible research</span>
                     </div>
-                    <code className="arch-port">localhost</code>
+                    <span className="mission-step-tag">Ready</span>
                   </div>
                 </div>
               </div>
@@ -326,7 +546,7 @@ export default function Dashboard() {
         >
           <div className="section-intro">
             <span className="feature-kicker feature-kicker--brand">
-              [ 04 · platform_benchmarks ]
+              [ 05 · platform_benchmarks ]
             </span>
             <h2>Built for FAIR research workflows.</h2>
             <p>

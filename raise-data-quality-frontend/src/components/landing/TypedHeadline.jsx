@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react';
 import useReducedMotion from '../../hooks/useReducedMotion';
 
-// Tokenized command line so each part gets subtle syntax highlighting while typing
+// Tokenized command line: required --data first, optional [--plan maDMP.json] in brackets
 const COMMAND_TOKENS = [
   { text: '$ ', cls: 'tok-prompt' },
   { text: 'raise verify ', cls: 'tok-cmd' },
-  { text: '--plan ', cls: 'tok-flag' },
-  { text: 'maDMP.json ', cls: 'tok-plan' },
   { text: '--data ', cls: 'tok-flag' },
-  { text: 'clinical_trial.csv', cls: 'tok-verified' },
+  { text: 'clinical_trial.csv ', cls: 'tok-verified' },
+  { text: '[', cls: 'tok-plain' },
+  { text: '--plan ', cls: 'tok-flag' },
+  { text: 'maDMP.json', cls: 'tok-plan' },
+  { text: ']', cls: 'tok-plain' },
 ];
 
-// Tokenized main headline so "Plan" glows Plan Sky and "Practice" glows Proof Mint
+// Tokenized main headline: clear, direct value proposition
 const HEADLINE_TOKENS = [
-  { text: 'From ', cls: 'tok-plain' },
-  { text: 'Plan', cls: 'tok-plan' },
-  { text: ' to ', cls: 'tok-plain' },
-  { text: 'Practice', cls: 'tok-verified' },
+  { text: 'Data quality, ', cls: 'tok-plain' },
+  { text: 'verified', cls: 'tok-verified' },
   { text: '.', cls: 'tok-punct' },
 ];
 
