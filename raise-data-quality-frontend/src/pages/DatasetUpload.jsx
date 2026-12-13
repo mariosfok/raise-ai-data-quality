@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDatasets } from '../context/DatasetContext';
+import { useAgentSession } from '../context/AgentSessionContext';
 import '../styles/DatasetUpload.css';
 
 const DRAFT_STORAGE_KEY = 'raise-madmp-schema-draft';
 
-// Safely restores the last generated maDMP draft and CSV metadata after a page refresh
+// Safely restores the last generated maDMP schema draft after a page refresh
 function loadSavedDraft() {
   try {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
@@ -19,13 +20,12 @@ function loadSavedDraft() {
 export default function DatasetUpload() {
   const navigate = useNavigate();
   const { addDataset } = useDatasets();
+  const { session } = useAgentSession();
   const [initialDraft] = useState(loadSavedDraft);
 
-  // Uploaded CSV file and optional existing maDMP template
+  // Optional local CSV override and optional existing maDMP template
   const [file, setFile] = useState(null);
   const [madmpFile, setMadmpFile] = useState(null);
-  const [savedFileMeta, setSavedFileMeta] = useState(initialDraft?.fileMeta || null);
-  const [savedMadmpName, setSavedMadmpName] = useState(initialDraft?.madmpName || null);
   const [dragging, setDragging] = useState(false);
 
   // Request status and generated schema state (restored across page refreshes)
@@ -40,18 +40,20 @@ export default function DatasetUpload() {
   const [jsonDraft, setJsonDraft] = useState('');
   const [jsonError, setJsonError] = useState('');
 
-  // Persist CSV metadata, generated result, and interactive edits to localStorage
+  // Reuse the active Quality Inspector session automatically unless the user picks another CSV
+  const usingActiveSession = Boolean(!file && session?.sessionId);
+  const activeFilename = file?.name || session?.filename || 'suggested';
+
+  // Persist only generated schema results & edits (never stale unuploaded file names)
   useEffect(() => {
     try {
-      if (!savedFileMeta && !result && !editableSchema) {
+      if (!result && !editableSchema) {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
         return;
       }
       localStorage.setItem(
         DRAFT_STORAGE_KEY,
         JSON.stringify({
-          fileMeta: savedFileMeta,
-          madmpName: savedMadmpName,
           result,
           editableSchema,
         }),
@@ -59,7 +61,7 @@ export default function DatasetUpload() {
     } catch {
       // Ignore storage quota or private-mode errors
     }
-  }, [savedFileMeta, savedMadmpName, result, editableSchema]);
+  }, [result, editableSchema]);
 
   function handleFile(selectedFile) {
     setError('');
@@ -69,11 +71,9 @@ export default function DatasetUpload() {
     if (!selectedFile.name.toLowerCase().endsWith('.csv')) {
       setError('Please select a CSV file.');
       setFile(null);
-      setSavedFileMeta(null);
       return;
     }
     setFile(selectedFile);
-    setSavedFileMeta({ name: selectedFile.name, size: selectedFile.size });
   }
 
   function handleMadmpFile(selectedFile) {
@@ -83,55 +83,73 @@ export default function DatasetUpload() {
     if (!selectedFile.name.toLowerCase().endsWith('.json')) {
       setError('Please select a JSON maDMP file.');
       setMadmpFile(null);
-      setSavedMadmpName(null);
       return;
     }
     setMadmpFile(selectedFile);
-    setSavedMadmpName(selectedFile.name);
   }
 
   function handleResetDraft() {
     setFile(null);
     setMadmpFile(null);
-    setSavedFileMeta(null);
-    setSavedMadmpName(null);
     setResult(null);
     setEditableSchema(null);
     setError('');
   }
 
-  // Send the CSV (and optional base maDMP) to Spring Boot's /api/schema/suggest
+  // Send either the local CSV or the active Quality Inspector session ID to Spring Boot
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     setResult(null);
     setEditableSchema(null);
 
-    if (!file) {
-      setError('Please upload a CSV file.');
+    if (!file && !session?.sessionId) {
+      setError('Please upload a CSV file or start a session in Quality Inspector.');
       return;
     }
 
     const formData = new FormData();
-    formData.append('file', file);
+    let endpoint = '/api/schema/suggest';
+
+    if (file) {
+      formData.append('file', file);
+    } else {
+      endpoint = `/api/schema/suggest/session/${encodeURIComponent(session.sessionId)}`;
+    }
+
     if (madmpFile) {
       formData.append('madmp', madmpFile);
     }
 
     try {
       setLoading(true);
-      const response = await fetch('/api/schema/suggest', {
+      const response = await fetch(endpoint, {
         method: 'POST',
         body: formData,
       });
 
-      const data = await response.json();
+      // Read raw text first so non-JSON errors (e.g. 403/502 text responses) do not crash JSON.parse
+      const rawText = await response.text();
+      let data = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = null;
+        }
+      }
+
       if (!response.ok) {
         throw new Error(
-          data.error ||
-            data.message ||
+          data?.error ||
+            data?.message ||
+            rawText ||
             `Request failed with status ${response.status}`,
         );
+      }
+
+      if (!data) {
+        throw new Error('Server returned an unexpected non-JSON response.');
       }
 
       setResult(data);
@@ -142,7 +160,7 @@ export default function DatasetUpload() {
 
       // Record this operation in Dashboard recent activity
       addDataset({
-        filename: file.name,
+        filename: activeFilename,
         uploadedAt: new Date().toISOString(),
         analysisType: 'ai',
         status: 'completed',
@@ -195,7 +213,7 @@ export default function DatasetUpload() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const baseName = (file?.name || savedFileMeta?.name || 'suggested').replace('.csv', '');
+    const baseName = activeFilename.replace(/\.csv$/i, '');
     link.download = `${baseName}-madmp.json`;
     document.body.appendChild(link);
     link.click();
@@ -300,7 +318,7 @@ export default function DatasetUpload() {
           </div>
 
           <label
-            className={`dropzone ${dragging ? 'dragging' : ''} ${file || savedFileMeta ? 'has-file' : ''}`}
+            className={`dropzone ${dragging ? 'dragging' : ''} ${file || usingActiveSession ? 'has-file' : ''}`}
             onDragOver={(event) => {
               event.preventDefault();
               setDragging(true);
@@ -318,7 +336,7 @@ export default function DatasetUpload() {
               onChange={(event) => handleFile(event.target.files[0])}
               hidden
             />
-            <div className="dropzone-icon">{file || savedFileMeta ? '✓' : '↑'}</div>
+            <div className="dropzone-icon">{file || usingActiveSession ? '✓' : '↑'}</div>
             {file ? (
               <>
                 <strong>{file.name}</strong>
@@ -327,13 +345,13 @@ export default function DatasetUpload() {
                 </span>
                 <span className="change-file">Replace CSV file</span>
               </>
-            ) : savedFileMeta ? (
+            ) : usingActiveSession ? (
               <>
-                <strong>{savedFileMeta.name}</strong>
+                <strong>{session.filename}</strong>
                 <span>
-                  {(savedFileMeta.size / 1024).toFixed(1)} KB • Restored from previous session
+                  {session.rowCount} rows · {session.columnCount} cols • Shared from Quality Inspector session
                 </span>
-                <span className="change-file">Click to upload a new CSV</span>
+                <span className="change-file">Click to upload a different CSV</span>
               </>
             ) : (
               <>
@@ -368,20 +386,17 @@ export default function DatasetUpload() {
               accept=".json,application/json"
               onChange={(event) => handleMadmpFile(event.target.files[0])}
             />
-            {(madmpFile || savedMadmpName) && (
+            {madmpFile && (
               <div className="selected-file">
                 <span className="selected-file-icon">JSON</span>
                 <div>
-                  <strong>{madmpFile?.name || savedMadmpName}</strong>
+                  <strong>{madmpFile.name}</strong>
                   <span>Base maDMP attached</span>
                 </div>
                 <button
                   type="button"
                   className="remove-file-btn"
-                  onClick={() => {
-                    setMadmpFile(null);
-                    setSavedMadmpName(null);
-                  }}
+                  onClick={() => setMadmpFile(null)}
                   title="Remove file"
                 >
                   ✕
@@ -399,7 +414,7 @@ export default function DatasetUpload() {
         )}
 
         <div className="form-actions">
-          {(savedFileMeta || result) && (
+          {(file || madmpFile || result) && (
             <button
               type="button"
               className="secondary-button"
