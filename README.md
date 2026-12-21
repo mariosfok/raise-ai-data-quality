@@ -23,6 +23,8 @@
 
 To prevent LLM hallucinations, every AI-generated finding passes through a **row-level DataFrame verification gate** (`verify_findings`) that checks reported row indices and cell values against the live dataset before returning results to the user.
 
+**About RAISE Suite:** [RAISE](https://raise-science.eu/) (*Research Analysis Identifier System*) is an EU-funded Horizon Europe / EOSC open-science ecosystem that shifts research from merely downloading raw files to sending processing algorithms directly to FAIR, processing-ready datasets. This platform serves as a pre-processing Data Quality Gate and maDMP governance assistant aligned with that vision.
+
 ---
 
 ## Screenshots
