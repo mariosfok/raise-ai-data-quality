@@ -30,7 +30,8 @@ client = AsyncOpenAI(
     base_url=settings.lm_studio_base_url,
     api_key=settings.lm_studio_api_key,
     timeout=settings.llm_timeout_seconds,
-    max_retries=1,
+    # Use configurable retries so cloud APIs recover smoothly from brief rate limits
+    max_retries=settings.llm_max_retries,
 )
 
 
@@ -58,8 +59,6 @@ STRICT RULES:
 13. When the user asks for exact row numbers or values, retrieve actual rows with query_rows or use row-level evidence returned by a tool. Do not guess from a profile summary.
 14. Distinguish metadata descriptions from validation rules. A column description alone does not define an allowed range or enum.
 15. Row numbers ("row_index") are 1-based data row numbers: row 1 is the first row after the CSV header.
-
-/no_think
 """
 
 
@@ -97,6 +96,15 @@ def _format_profile_summary(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def apply_prompt_options(prompt: str) -> str:
+    """Append Qwen3's /no_think directive only when enabled in settings."""
+    cleaned = prompt.rstrip()
+    # Avoid duplicating the directive if a prompt already ends with it
+    if settings.llm_append_no_think and not cleaned.endswith("/no_think"):
+        return f"{cleaned}\n\n/no_think"
+    return cleaned
+
+
 def build_context_messages(
     system_prompt: str,
     *,
@@ -105,51 +113,44 @@ def build_context_messages(
     metadata: dict[str, Any] | None = None,
     last_assessment: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Build the first messages of the conversation (instructions + context)."""
+    """Build a single merged system message with instructions and session context."""
     max_chars = settings.max_context_chars
-    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    # Collect all instructions and context into one list so cloud OpenAI-compatible
+    # APIs (such as Gemini) always receive a single leading system message.
+    system_sections: list[str] = [system_prompt.strip()]
 
     if dataset_profile:
-        messages.append({
-            "role": "system",
-            "content": f"Dataset profile:\n{_format_profile_summary(dataset_profile)}",
-        })
+        system_sections.append(f"Dataset profile:\n{_format_profile_summary(dataset_profile)}")
 
     if metadata:
-        messages.append({
-            "role": "system",
-            "content": (
-                "Uploaded dataset metadata (descriptive context; not raw observations):\n"
-                + to_limited_json(metadata, max_chars)
-                + "\n\nUse this metadata to understand the dataset title, purpose, descriptions, "
-                "variables, units, provenance, and documented conventions. Do not invent "
-                "constraints that are not explicitly stated."
-            ),
-        })
+        system_sections.append(
+            "Uploaded dataset metadata (descriptive context; not raw observations):\n"
+            + to_limited_json(metadata, max_chars)
+            + "\n\nUse this metadata to understand the dataset title, purpose, descriptions, "
+            "variables, units, provenance, and documented conventions. Do not invent "
+            "constraints that are not explicitly stated."
+        )
 
     if schema_definition:
-        messages.append({
-            "role": "system",
-            "content": (
-                "A formal schema / maDMP specification is available for this session. "
-                "Use validate_schema when the user asks about conformance, expected types, "
-                "required fields, ranges, allowed values, or other schema constraints. "
-                "The schema is the source of truth for those constraints."
-            ),
-        })
+        system_sections.append(
+            "A formal schema / maDMP specification is available for this session. "
+            "Use validate_schema when the user asks about conformance, expected types, "
+            "required fields, ranges, allowed values, or other schema constraints. "
+            "The schema is the source of truth for those constraints."
+        )
 
     if last_assessment and last_assessment.get("findings"):
         compact = [
             {k: f.get(k) for k in ("id", "dimension", "column", "issue", "severity", "rows", "verification")}
             for f in last_assessment["findings"]
         ]
-        messages.append({
-            "role": "system",
-            "content": "Findings of the last autonomous assessment of this dataset:\n"
-                       + to_limited_json(compact, max_chars),
-        })
+        system_sections.append(
+            "Findings of the last autonomous assessment of this dataset:\n"
+            + to_limited_json(compact, max_chars)
+        )
 
-    return messages
+    merged_system_content = apply_prompt_options("\n\n---\n\n".join(system_sections))
+    return [{"role": "system", "content": merged_system_content}]
 
 
 # --------------------------------------------------

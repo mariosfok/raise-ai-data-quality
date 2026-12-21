@@ -26,6 +26,10 @@ services:
       LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
       LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-lm-studio}
       LM_STUDIO_MODEL: ${LM_STUDIO_MODEL:-raise-qwen3-4b-ft-v2}
+      # Forward cloud LLM compatibility flags from root .env (defaults preserve local Qwen3 behavior)
+      LLM_APPEND_NO_THINK: ${LLM_APPEND_NO_THINK:-true}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1500}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

@@ -125,18 +125,17 @@ ANALYSIS_TOOLS: list[dict[str, Any]] = [
         "function": {
             "name": "validate_schema",
             "description": (
-                "Validate the dataset against a formal schema, JSON Schema, Frictionless Table Schema, "
-                "or RDA/RAISE maDMP specification including payload_schema (checking required vs optional columns, "
-                "unexpected columns policy, types, min/max bounds, enums, regex, uniqueness)."
+                "Validate the dataset against the active session's uploaded formal schema, JSON Schema, "
+                "Frictionless Table Schema, or RDA/RAISE maDMP specification including payload_schema "
+                "(checking required vs optional columns, unexpected columns policy, types, min/max bounds, "
+                "enums, regex, uniqueness)."
             ),
+            # No nested untyped 'object' parameter here: strict OpenAI-compatible APIs
+            # (like Gemini) reject object schemas without explicit 'properties', and the
+            # backend always injects the active session_schema automatically.
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "schema": {
-                        "type": "object",
-                        "description": "Schema or maDMP dictionary defining expected columns and constraints.",
-                    }
-                },
+                "properties": {},
                 "required": [],
             },
         },

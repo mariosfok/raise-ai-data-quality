@@ -19,7 +19,7 @@ import time
 from typing import Any
 
 import pandas as pd
-from openai import BadRequestError
+from openai import BadRequestError, UnprocessableEntityError
 
 from config import settings
 from services.llm_client import (
@@ -61,14 +61,12 @@ RULES:
    - completeness: missing / empty values
    - validity: values that break a type, format, range, enum or schema rule
    - uniqueness: ONLY exact/near-duplicate full rows (confirmed by detect_duplicates) or duplicate identifier/ID columns (e.g. Id, email). NEVER report repeated numeric measurements (like SepalWidthCm=3.1) or repeated categories (like Species) as uniqueness issues; a uniqueness_ratio < 1.0 on a measurement or category column is completely normal.
-   - consistency: the same thing written in different ways (case, separators, units, formats) or contradicting columns
+   - consistency: the same thing written in different ways (case, separators, units, formats) or contradicting columns (e.g. inverted date ranges such as end_date < start_date)
    - plausibility: values that are technically valid but unrealistic (e.g. extreme outliers like 43 cm in a column whose normal values are 2.9-3.9 cm, or impossible combinations)
    - privacy: personally identifiable information (PII) such as emails, phone numbers, IBANs, IP addresses, or personal identifier columns (GDPR risk)
 4. Statistical outliers are plausibility issues only when they look unrealistic, not just because they are extreme. NEVER classify an extreme outlier as a uniqueness issue.
 5. Never report the same problem twice with different wording for the same column and dimension.
 6. Prefer fewer, well-evidenced findings over many vague ones.
-
-/no_think
 """
 
 
@@ -316,7 +314,8 @@ async def request_report(messages: list[dict[str, Any]]) -> str:
                 "json_schema": {"name": "dq_report", "strict": True, "schema": REPORT_JSON_SCHEMA},
             },
         )
-    except BadRequestError:
+    # Fall back to plain-text JSON parsing if the provider rejects json_schema with 400 or 422
+    except (BadRequestError, UnprocessableEntityError):
         logger.warning("Structured output not supported by the server; using plain text mode.")
         response = await _create_completion(messages)
     return response.choices[0].message.content or ""
@@ -329,16 +328,18 @@ async def request_report(messages: list[dict[str, Any]]) -> str:
 def _has_overlapping_finding(
     existing: list[Any],
     *,
-    dimension: str,
+    dimension: str | set[str],
     rows: list[int],
     columns: set[str] | None = None,
 ) -> bool:
-    """Return True if an LLM finding already covers this dimension, column(s), and rows."""
+    """Return True if an LLM finding already covers this dimension (or set of related dimensions), column(s), and rows."""
+    # Allow matching across related dimensions (e.g., validity vs consistency for inverted dates)
+    allowed_dimensions = {dimension} if isinstance(dimension, str) else set(dimension)
     row_set = set(rows)
     for item in existing:
         if not isinstance(item, dict):
             continue
-        if str(item.get("dimension") or "").lower().strip() != dimension:
+        if str(item.get("dimension") or "").lower().strip() not in allowed_dimensions:
             continue
         item_col = item.get("column")
         item_col_str = str(item_col).strip() if item_col not in (None, "", "null") else None
@@ -387,18 +388,28 @@ def extract_baseline_findings(
             })
 
     # 2. Temporal consistency issues (check_temporal_consistency)
+    # Map each temporal issue code to related dimensions so fallback never duplicates an LLM hit
+    # that was classified under a neighboring dimension (e.g., 'validity' instead of 'consistency').
+    temporal_overlap_dims = {
+        "inverted_date_range": {"consistency", "validity", "plausibility"},
+        "mixed_date_formats": {"consistency", "validity"},
+        "implausible_or_future_dates": {"plausibility", "validity", "consistency"},
+    }
     temporal = baseline.get("check_temporal_consistency")
     if isinstance(temporal, dict):
         for item in temporal.get("issues") or []:
             col = item.get("column")
             rel_col = item.get("related_column")
             issue_code = item.get("issue")
+            overlap_dims = temporal_overlap_dims.get(issue_code)
+            if not overlap_dims:
+                continue
             rows = [int(r) for r in (item.get("row_indices") or [])]
             examples = [str(e) for e in (item.get("examples") or [])][:5]
             if not col or not rows:
                 continue
             col_group = {col} | ({rel_col} if rel_col else set())
-            if _has_overlapping_finding(existing_findings, dimension="consistency", rows=rows, columns=col_group):
+            if _has_overlapping_finding(existing_findings, dimension=overlap_dims, rows=rows, columns=col_group):
                 continue
 
             if issue_code == "inverted_date_range":

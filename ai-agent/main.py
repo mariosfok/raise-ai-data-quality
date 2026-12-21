@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from openai import OpenAIError
+from openai import OpenAIError, RateLimitError
 from pydantic import BaseModel, Field
 
 from config import settings
@@ -316,6 +316,12 @@ async def assess_dataset(session_id: str, request: AssessRequest | None = None):
             status_code=504,
             detail=f"Assessment timed out after {settings.request_timeout_seconds}s.",
         ) from error
+    # Catch RateLimitError before OpenAIError because RateLimitError subclasses OpenAIError
+    except RateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="LLM rate limit reached. Please wait a few seconds and try again.",
+        ) from error
     except OpenAIError as error:
         raise HTTPException(
             status_code=502,
@@ -367,6 +373,12 @@ async def chat(request: ChatRequest):
             status_code=504,
             detail=f"Chat timed out after {settings.request_timeout_seconds}s.",
         ) from error
+    # Catch RateLimitError before OpenAIError because RateLimitError subclasses OpenAIError
+    except RateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="LLM rate limit reached. Please wait a few seconds and try again.",
+        ) from error
     except OpenAIError as error:
         raise HTTPException(
             status_code=502,
@@ -399,6 +411,12 @@ async def suggest_dataset_schema(request: SchemaSuggestRequest):
         raise HTTPException(
             status_code=502,
             detail=f"Invalid LLM schema response: {error}",
+        ) from error
+    # Catch RateLimitError before OpenAIError because RateLimitError subclasses OpenAIError
+    except RateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="LLM rate limit reached. Please wait a few seconds and try again.",
         ) from error
     except OpenAIError as error:
         raise HTTPException(

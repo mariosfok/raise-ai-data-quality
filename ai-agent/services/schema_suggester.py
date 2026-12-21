@@ -11,9 +11,9 @@ import logging
 import re
 from typing import Any
 
-from openai import BadRequestError
+from openai import BadRequestError, UnprocessableEntityError
 
-from services.llm_client import _create_completion
+from services.llm_client import _create_completion, apply_prompt_options
 
 logger = logging.getLogger("raise.agent.schema")
 
@@ -86,11 +86,11 @@ async def suggest_schema(
         "- Use number for decimal measurements.\n"
         "- Do not invent minimum or maximum constraints.\n"
         "- Do not mark fields as required without evidence.\n"
-        "- Explain uncertainty in the rationale.\n"
-        "\n/no_think"
+        "- Explain uncertainty in the rationale."
     )
 
-    messages = [{"role": "user", "content": prompt}]
+    # Apply /no_think only when enabled in settings (e.g., local Qwen3)
+    messages = [{"role": "user", "content": apply_prompt_options(prompt)}]
 
     try:
         response = await _create_completion(
@@ -104,7 +104,8 @@ async def suggest_schema(
                 },
             },
         )
-    except BadRequestError:
+    # Fall back to plain-text JSON parsing if the provider rejects json_schema with 400 or 422
+    except (BadRequestError, UnprocessableEntityError):
         logger.warning("Structured output not supported for /schema/suggest; using plain text mode.")
         response = await _create_completion(messages)
 

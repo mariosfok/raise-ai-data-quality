@@ -420,6 +420,15 @@ public class PythonAgentClient {
                     false,
                     error
             );
+            // Forward free-tier/provider rate limits as 429 retryable instead of a generic 502
+            case 429 -> new PythonAgentException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "LLM_RATE_LIMITED",
+                    detail != null ? detail : "LLM rate limit reached during " + operation + ". Please wait and retry.",
+                    "python-agent",
+                    true,
+                    error
+            );
             case 502 -> new PythonAgentException(
                     HttpStatus.BAD_GATEWAY,
                     "LLM_UNAVAILABLE",

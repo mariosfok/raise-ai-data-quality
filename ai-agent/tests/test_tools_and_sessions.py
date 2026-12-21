@@ -408,5 +408,33 @@ def test_run_tool_loop_recovers_from_leaked_tool_call_tag():
     assert "350" in answer
 
 
+def test_extract_baseline_findings_skips_inverted_date_already_reported_as_validity():
+    baseline = {
+        "check_temporal_consistency": {
+            "issues": [
+                {
+                    "issue": "inverted_date_range",
+                    "column": "discharge_date",
+                    "related_column": "admission_date",
+                    "row_indices": [8],
+                    "examples": ["2025-01-25 > 2025-01-19"],
+                }
+            ]
+        }
+    }
+    # Simulate the LLM reporting the inverted date under 'validity' instead of 'consistency'
+    existing_findings = [
+        {
+            "dimension": "validity",
+            "column": "discharge_date",
+            "issue": "Inverted date range",
+            "rows": [8],
+        }
+    ]
+
+    extras = extract_baseline_findings(baseline, existing_findings)
+    assert extras == []
+
+
 
 

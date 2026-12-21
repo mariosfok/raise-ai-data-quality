@@ -136,6 +136,25 @@ class PythonAgentClientAndResyncTest {
     }
 
     @Test
+    void whenPythonReturns429RateLimit_mapsToTooManyRequestsRetryable() throws IOException {
+        String baseUrl = startServer(exchange ->
+                sendResponse(exchange, 429, "application/json", "{\"detail\":\"LLM rate limit reached. Please wait a few seconds and try again.\"}")
+        );
+
+        PythonAgentClient client = buildClient(baseUrl, 5);
+
+        PythonAgentException error = assertThrows(
+                PythonAgentException.class,
+                () -> client.assess("s-429", null, null)
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, error.getHttpStatus());
+        assertEquals("LLM_RATE_LIMITED", error.getErrorCode());
+        assertTrue(error.isRetryable());
+        assertEquals("LLM rate limit reached. Please wait a few seconds and try again.", error.getMessage());
+    }
+
+    @Test
     void whenPythonReturnsInvalidJson_throws502InvalidAgentResponse() throws IOException {
         String baseUrl = startServer(exchange ->
                 sendResponse(exchange, 200, "application/json", "<<<not valid json>>>")

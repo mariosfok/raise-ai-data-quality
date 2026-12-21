@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
+from openai import RateLimitError, UnprocessableEntityError
 
 import main
+from config import settings
+from services.assessment import request_report
+from services.llm_client import build_context_messages
 from services.session_store import SessionStore
+from services.tools import ANALYSIS_TOOLS
 
 client = TestClient(main.app)
 
@@ -175,6 +183,92 @@ def test_raw_csv_upload_accepts_quoted_comma_headers_and_rejects_duplicates():
     )
     assert bad_res.status_code == 400
     assert "duplicate" in bad_res.json()["detail"].lower()
+
+
+def test_build_context_messages_merges_into_single_system_message(monkeypatch):
+    # Enable /no_think (local Qwen3 mode) and verify all sections are merged into one system message
+    monkeypatch.setattr(settings, "llm_append_no_think", True)
+    messages_qwen = build_context_messages(
+        "Base system rules.",
+        dataset_profile={"filename": "sample.csv", "rowCount": 2, "columnCount": 1, "columns": []},
+        metadata={"title": "Sample dataset"},
+        schema_definition={"properties": {}},
+        last_assessment={"findings": [{"id": "F1", "dimension": "completeness", "column": "age"}]},
+    )
+    assert len(messages_qwen) == 1
+    assert messages_qwen[0]["role"] == "system"
+    content = messages_qwen[0]["content"]
+    assert "Base system rules." in content
+    assert "Dataset profile:" in content
+    assert "Uploaded dataset metadata" in content
+    assert "formal schema / maDMP" in content
+    assert "last autonomous assessment" in content
+    assert content.endswith("/no_think")
+
+    # Disable /no_think (cloud Gemini/Llama mode) and verify directive is omitted
+    monkeypatch.setattr(settings, "llm_append_no_think", False)
+    messages_cloud = build_context_messages("Base system rules.")
+    assert len(messages_cloud) == 1
+    assert "/no_think" not in messages_cloud[0]["content"]
+
+
+def test_request_report_falls_back_on_unprocessable_entity_error():
+    fake_request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    fake_response_422 = httpx.Response(422, request=fake_request)
+    error_422 = UnprocessableEntityError(
+        "json_schema unsupported", response=fake_response_422, body=None
+    )
+    fallback_completion = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content='{"summary": "ok", "findings": []}'))]
+    )
+
+    mock_create = AsyncMock(side_effect=[error_422, fallback_completion])
+    with patch("services.assessment._create_completion", new=mock_create):
+        # Run the coroutine synchronously via asyncio.run so pytest needs no async plugin
+        raw = asyncio.run(request_report([{"role": "user", "content": "Report"}]))
+
+    assert raw == '{"summary": "ok", "findings": []}'
+    assert mock_create.await_count == 2
+
+
+def test_assess_endpoint_maps_rate_limit_error_to_429():
+    _reset_sessions()
+    client.post(
+        "/datasets",
+        json={
+            "session_id": "rl-1",
+            "filename": "people.csv",
+            "columns": ["id", "age"],
+            "rows": [["1", "30"]],
+        },
+    )
+
+    fake_request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    fake_response_429 = httpx.Response(429, request=fake_request)
+    rate_error = RateLimitError("Too many requests", response=fake_response_429, body=None)
+
+    with patch("main.run_assessment", new=AsyncMock(side_effect=rate_error)):
+        res = client.post("/assess/rl-1", json={})
+
+    assert res.status_code == 429
+    assert "rate limit" in res.json()["detail"].lower()
+
+
+def test_analysis_tools_have_no_untyped_nested_object_parameters():
+    """Guard against empty 'type': 'object' parameters rejected by strict APIs like Gemini."""
+    def _check_schema(node: dict, path: str) -> None:
+        if node.get("type") == "object":
+            # A tool's top-level parameters may have an empty properties dict ({}),
+            # which OpenAI/Gemini allow for parameterless tools. Nested object params
+            # must declare a 'properties' dict.
+            assert isinstance(node.get("properties"), dict), f"Missing 'properties' dict at {path}"
+            for prop_name, prop_schema in node["properties"].items():
+                if isinstance(prop_schema, dict):
+                    _check_schema(prop_schema, f"{path}.{prop_name}")
+
+    for tool in ANALYSIS_TOOLS:
+        fn = tool["function"]
+        _check_schema(fn["parameters"], fn["name"])
 
 
 

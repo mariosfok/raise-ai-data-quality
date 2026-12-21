@@ -12,8 +12,11 @@ class Settings(BaseSettings):
 
     # --- LLM call behaviour ---
     llm_timeout_seconds: float = 120.0      # max time for ONE LLM call
+    llm_max_retries: int = 2                # automatic retries on transient errors or HTTP 429
     llm_max_tokens: int = 1500
     llm_temperature: float = 0.2
+    # Append Qwen3's /no_think directive to prompts (set false for Gemini/Llama/cloud models)
+    llm_append_no_think: bool = True
 
     # --- Agent loop limits ---
     chat_max_tool_iterations: int = 8       # tool rounds per chat question
