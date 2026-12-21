@@ -3,7 +3,9 @@
  * Vite proxies all /api requests to http://localhost:8080 (see vite.config.js).
  */
 
-const AGENT_BASE = '/api/ai/agent';
+// Empty locally (Vite/Nginx proxy handles /api); set VITE_API_URL on Vercel to point to Render
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const AGENT_BASE = `${API_BASE}/api/ai/agent`;
 
 async function parseJsonResponse(response) {
   const text = await response.text();
@@ -104,7 +106,7 @@ export async function deleteAgentDataset(sessionId) {
 // DATABASE JDBC CONNECTOR ENDPOINTS (/api/database/*)
 // --------------------------------------------------
 
-const DATABASE_BASE = '/api/database';
+const DATABASE_BASE = `${API_BASE}/api/database`;
 
 /**
  * Open a read-only JDBC connection via Spring Boot and list available tables & columns.

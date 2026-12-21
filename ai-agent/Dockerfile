@@ -19,5 +19,5 @@ COPY . .
 # Document the port FastAPI/Uvicorn listens on
 EXPOSE 8001
 
-# Bind to 0.0.0.0 so other containers (like Spring Boot) can connect to this service
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
+# Bind to 0.0.0.0 and honor platform-injected PORT (e.g., Render), defaulting to 8001 locally/Docker
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8001}"]

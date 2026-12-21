@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDatasets } from '../context/DatasetContext';
 import { useAgentSession } from '../context/AgentSessionContext';
+import { API_BASE } from '../api/agentApi';
 import '../styles/DatasetUpload.css';
 
 const DRAFT_STORAGE_KEY = 'raise-madmp-schema-draft';
@@ -109,12 +110,12 @@ export default function DatasetUpload() {
     }
 
     const formData = new FormData();
-    let endpoint = '/api/schema/suggest';
+    let endpoint = `${API_BASE}/api/schema/suggest`;
 
     if (file) {
       formData.append('file', file);
     } else {
-      endpoint = `/api/schema/suggest/session/${encodeURIComponent(session.sessionId)}`;
+      endpoint = `${API_BASE}/api/schema/suggest/session/${encodeURIComponent(session.sessionId)}`;
     }
 
     if (madmpFile) {
