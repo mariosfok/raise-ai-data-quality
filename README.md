@@ -2,6 +2,7 @@
 
 > Autonomous AI-powered **Data Quality Assessment**, **Interactive Data Analyst Chat**, and **FAIR / maDMP Schema Governance** for the **RAISE Suite** — combining deterministic Python analytics with local OpenAI-compatible LLMs and row-level verification.
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://raise-ai-data-quality.vercel.app/)
 [![CI](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml/badge.svg)](https://github.com/mariosfok/raise-ai-data-quality/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688)
@@ -10,6 +11,9 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-6db33f)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ed)
+
+> **Live Demo:** [https://raise-ai-data-quality.vercel.app/](https://raise-ai-data-quality.vercel.app/)  
+> *Hosted on Vercel + Render (Free Tier) + Groq. The first request may take ~30–60s to wake the backend up. Please use sample or non-sensitive datasets in the public demo — or self-host locally with Docker + LM Studio for 100% offline GDPR privacy.*
 
 ---
 
