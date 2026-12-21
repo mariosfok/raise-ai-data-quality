@@ -125,7 +125,7 @@ export default function TypedHeadline({ liveStats }) {
       <div className={`hero-telemetry ${isDone ? 'is-ready' : ''}`}>
         <span className="telemetry-item telemetry-item--verified">
           <span className="telemetry-check" aria-hidden="true">✓</span>
-          <span>20 local tools</span>
+          <span>20 analytical tools</span>
         </span>
         <span className="telemetry-sep" aria-hidden="true">·</span>
         <span className="telemetry-item telemetry-item--anomaly">

@@ -467,7 +467,7 @@ export default function VerificationGate({ onStatsUpdate }) {
         <div className="gate-hud-left">
           <span className="gate-live-indicator" aria-hidden="true" />
           <span className="gate-hud-file">clinical_trial.csv + maDMP.json</span>
-          <span className="gate-hud-node">local_node</span>
+          <span className="gate-hud-node">fair_gate</span>
         </div>
 
         <div className="gate-phases" aria-label="Pipeline phases">

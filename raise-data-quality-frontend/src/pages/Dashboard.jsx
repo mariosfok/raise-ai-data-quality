@@ -13,8 +13,8 @@ import '../styles/Landing.css';
 
 const AI_PILLARS = [
   {
-    code: '01 · local_tools',
-    title: '20 Local Python Tools',
+    code: '01 · analytical_tools',
+    title: '20 Deterministic Python Tools',
     text: 'Runs pandas, scikit-learn, maDMP schema rules, PII detection, and outlier checks directly on your CSV.',
     tone: 'plan',
   },
@@ -183,15 +183,15 @@ export default function Dashboard() {
       >
         <div className="hero-dot-grid" aria-hidden="true" />
         <div className="hero-inner">
-          <span className="hero-eyebrow">[ raise_suite · fair_by_design_open_science ]</span>
+          <span className="hero-eyebrow">[ raise_suite · fair_by_design_eosc ]</span>
 
           <TypedHeadline liveStats={liveStats} />
 
           <p className="hero-subtitle">
-            Upload a CSV dataset — optionally paired with a maDMP. RAISE checks
-            your data locally, verifies every finding against the real table,
-            and uses AI to explain each deviation without your data ever leaving
-            your node.
+            Upload a CSV dataset — optionally paired with an RDA maDMP. Inspired
+            by the RAISE Suite, this assistant runs deterministic quality checks,
+            verifies every finding against the real table, and explains each
+            deviation so your data becomes FAIR and processing-ready.
           </p>
 
           <div className="hero-actions">
@@ -234,12 +234,12 @@ export default function Dashboard() {
             <span className="feature-kicker feature-kicker--brand">
               [ 01 · meet_raise_ai ]
             </span>
-            <h2>Meet RAISE AI — your local research data analyst.</h2>
+            <h2>Meet RAISE AI — your FAIR research data analyst.</h2>
             <p>
-              Built for privacy-first open science. RAISE AI pairs 20 deterministic
-              Python and machine-learning tools with local LLM reasoning, so you
-              can audit datasets and ask open-ended questions without your data
-              ever leaving your node.
+              Aligned with the RAISE Suite&apos;s open-science mission, RAISE AI
+              pairs 20 deterministic Python and machine-learning tools with
+              agentic LLM reasoning — so you can audit datasets, verify maDMP
+              rules, and ask open-ended questions with row-level proof.
             </p>
           </div>
 
@@ -270,7 +270,7 @@ export default function Dashboard() {
                 Hi, I&apos;m RAISE AI. Ask me about your data.
               </h3>
               <p className="ai-banner-text">
-                Analyze datasets, check quality, and explain every issue locally.
+                Analyze datasets, audit quality across six dimensions, and explain every verified finding.
               </p>
               <button
                 type="button"
@@ -453,30 +453,31 @@ export default function Dashboard() {
           <div className="feature-row">
             <div className="feature-copy">
               <div className="feature-kicker feature-kicker--verified">
-                [ 04 · why_data_quality_matters ]
+                [ 04 · raise_suite_vision ]
               </div>
               <h2 className="feature-heading">
-                Reliable science starts with processing-ready data.
+                From downloadable files to processing-ready science.
               </h2>
               <p className="feature-text">
-                Open data only unlocks its value when other researchers and
-                algorithms can actually process it. Aligned with the RAISE
-                FAIR-by-Design mission, validating data quality early transforms
-                static, downloadable files into trustworthy, analysis-ready
-                research assets.
+                In the RAISE Suite &amp; EOSC paradigm, algorithms move to the
+                data rather than researchers downloading raw files. For that
+                compute-to-data workflow to succeed, datasets must be
+                FAIR-by-Design and verified before analysis — turning static
+                tables into trustworthy, processing-ready research assets.
               </p>
               <ul className="feature-points">
                 <li>
-                  Reproducible experiments — catch silent outliers, missing
-                  tokens, and mixed formats before they skew results
+                  Compute-to-data readiness — catch silent outliers, missing
+                  tokens, and mixed formats before remote algorithms run
                 </li>
                 <li>
-                  FAIR-by-Design interoperability — ensure datasets truly match
-                  their metadata and maDMP specifications
+                  Executable maDMP lifecycle — ensure datasets truly match
+                  their RDA metadata, schemas, and DMP-ID specifications
                 </li>
                 <li>
-                  Responsible reuse — surface accidental PII and GDPR conflicts
-                  before data is shared or processed
+                  GDPR-aware &amp; flexible deployment — surface PII conflicts
+                  early, and self-host locally with Docker + LM Studio for
+                  sensitive research nodes
                 </li>
               </ul>
             </div>
@@ -488,7 +489,7 @@ export default function Dashboard() {
                 onMouseLeave={handleCardMouseLeave}
               >
                 <div className="arch-frame-head">
-                  <span className="mono-tag">[ raise_mission · fair_by_design ]</span>
+                  <span className="mono-tag">[ raise_suite · eosc_aligned ]</span>
                   <span className="arch-lock">Processing-Ready</span>
                 </div>
 
@@ -527,7 +528,7 @@ export default function Dashboard() {
                   <div className="arch-layer arch-layer--verified">
                     <div>
                       <strong>Trustworthy &amp; Reusable</strong>
-                      <span>Privacy-checked datasets ready for reliable, reproducible research</span>
+                      <span>Privacy-checked datasets ready for reproducible, compute-to-data research</span>
                     </div>
                     <span className="mission-step-tag">Ready</span>
                   </div>
@@ -577,8 +578,8 @@ export default function Dashboard() {
             <CountUpStat
               target={100}
               suffix="%"
-              label="Local Execution"
-              detail="Compute-to-Data GDPR"
+              label="Row-Verified"
+              detail="Checked on live DataFrame"
               tone="verified"
             />
           </div>
@@ -614,15 +615,15 @@ export default function Dashboard() {
                   <td>Static error logs</td>
                   <td className="compare-cell-raise">
                     <span className="status-dot status-dot--investigate" aria-hidden="true" />
-                    Dedicated AI Chat chaining 20 local analytical tools
+                    Dedicated AI Chat chaining 20 read-only analytical tools
                   </td>
                 </tr>
                 <tr>
                   <td>Privacy &amp; Governance</td>
-                  <td>Risk of moving data to cloud tools</td>
+                  <td>Manual PII checks &amp; undocumented exports</td>
                   <td className="compare-cell-raise">
                     <span className="status-dot status-dot--verified" aria-hidden="true" />
-                    100% local LLM + PostgreSQL session audit trail
+                    Automated PII/maDMP conflict checks + Cloud or self-hosted Local LLM
                   </td>
                 </tr>
               </tbody>

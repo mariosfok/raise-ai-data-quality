@@ -19,7 +19,7 @@ const PHASES = [
     tone: 'investigate',
     align: 'right',
     description:
-      'Local LLM orchestrates 20 read-only pandas & scikit-learn tools to investigate outliers, typo clusters, and subtle cross-column contradictions.',
+      'An AI agent orchestrates 20 read-only pandas & scikit-learn tools to investigate outliers, typo clusters, and subtle cross-column contradictions.',
   },
   {
     id: 'phase_03',
