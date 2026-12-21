@@ -203,10 +203,29 @@ export default function AiAgent() {
           <h1>maDMP &amp; Dataset Quality Inspector</h1>
           <p>
             Upload a CSV dataset and optional maDMP / metadata to verify what
-            should exist against what actually exists — locally and privately.
+            should exist against what actually exists — across six quality dimensions.
           </p>
         </div>
       </header>
+
+      {/* Public Academic Demo & GDPR Privacy Notice */}
+      <aside className="demo-privacy-notice" aria-label="Public demo privacy notice">
+        <span className="demo-privacy-badge">Public Academic Demo · UoM Thesis</span>
+        <p>
+          Inspired by the RAISE Suite. Please upload <strong>sample or synthetic CSVs only</strong> — do
+          not upload real personal or confidential data. Datasets are processed via cloud services
+          (Render, Neon, Groq) and automatically expire after 30 minutes of inactivity. For 100%
+          offline GDPR execution, self-host with{' '}
+          <a
+            href="https://github.com/mariosfok/raise-ai-data-quality"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Docker + LM Studio on GitHub
+          </a>
+          .
+        </p>
+      </aside>
 
       {error && <div className="agent-error">{error}</div>}
 
@@ -267,7 +286,7 @@ export default function AiAgent() {
                 <span>
                   {csvFile
                     ? `${(csvFile.size / 1024).toFixed(1)} KB · Ready to stream`
-                    : 'Required · .csv format (kept local, never sent to cloud)'}
+                    : 'Required · .csv format (use sample or synthetic datasets in the public demo)'}
                 </span>
               </div>
               <div className="dropzone-right-actions">

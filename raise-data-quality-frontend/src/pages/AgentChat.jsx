@@ -109,8 +109,8 @@ export default function AgentChat() {
           <div className="chat-welcome">
             <h2>Ask anything about {session.filename}</h2>
             <p className="agent-muted">
-              The AI Analyst executes read-only Python tools locally on your
-              dataset — never modifying your CSV or sending data to the cloud.
+              The AI Analyst executes read-only Python tools on your
+              dataset — never modifying your stored CSV.
             </p>
             <div className="chat-starter-grid">
               {QUICK_PROMPTS.map((prompt) => (
@@ -157,7 +157,7 @@ export default function AgentChat() {
 
             {asking && (
               <div className="agent-msg assistant chat-thinking">
-                Running local analysis tools&hellip;
+                Running Python analysis tools&hellip;
               </div>
             )}
             <div ref={endRef} />
