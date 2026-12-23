@@ -155,6 +155,25 @@ class PythonAgentClientAndResyncTest {
     }
 
     @Test
+    void whenPythonReturns413PayloadTooLarge_mapsToNonRetryable413() throws IOException {
+        String baseUrl = startServer(exchange ->
+                sendResponse(exchange, 413, "application/json", "{\"detail\":\"Uploaded CSV file exceeds the 20 MB limit.\"}")
+        );
+
+        PythonAgentClient client = buildClient(baseUrl, 5);
+
+        PythonAgentException error = assertThrows(
+                PythonAgentException.class,
+                () -> client.assess("s-413", null, null)
+        );
+
+        assertEquals(413, error.getHttpStatus().value());
+        assertEquals("PAYLOAD_TOO_LARGE", error.getErrorCode());
+        assertFalse(error.isRetryable());
+        assertEquals("Uploaded CSV file exceeds the 20 MB limit.", error.getMessage());
+    }
+
+    @Test
     void whenPythonReturnsInvalidJson_throws502InvalidAgentResponse() throws IOException {
         String baseUrl = startServer(exchange ->
                 sendResponse(exchange, 200, "application/json", "<<<not valid json>>>")

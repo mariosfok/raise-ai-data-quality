@@ -271,4 +271,148 @@ def test_analysis_tools_have_no_untyped_nested_object_parameters():
         _check_schema(fn["parameters"], fn["name"])
 
 
+def test_assess_and_chat_map_llm_timeout_to_504():
+    _reset_sessions()
+    client.post(
+        "/datasets",
+        json={
+            "session_id": "to-1",
+            "filename": "people.csv",
+            "columns": ["id", "age"],
+            "rows": [["1", "30"]],
+        },
+    )
+
+    # Simulate the whole assessment workflow exceeding request_timeout_seconds
+    with patch("main.run_assessment", new=AsyncMock(side_effect=asyncio.TimeoutError())):
+        assess_res = client.post("/assess/to-1", json={})
+
+    assert assess_res.status_code == 504
+    assert "timed out" in assess_res.json()["detail"].lower()
+
+    # Simulate the interactive chat workflow timing out
+    with patch("main.ask_llm", new=AsyncMock(side_effect=asyncio.TimeoutError())):
+        chat_res = client.post(
+            "/chat",
+            json={"session_id": "to-1", "question": "Summarize the dataset."},
+        )
+
+    assert chat_res.status_code == 504
+    assert "timed out" in chat_res.json()["detail"].lower()
+
+
+def test_raw_csv_upload_rejects_invalid_and_oversized_files(monkeypatch):
+    _reset_sessions()
+
+    # 1. Reject non-CSV extensions
+    bad_ext = client.post(
+        "/datasets/upload",
+        data={"session_id": "bad-ext"},
+        files={"file": ("notes.txt", b"hello world", "text/plain")},
+    )
+    assert bad_ext.status_code == 400
+    assert "csv" in bad_ext.json()["detail"].lower()
+
+    # 2. Reject empty CSV files
+    empty_res = client.post(
+        "/datasets/upload",
+        data={"session_id": "empty-1"},
+        files={"file": ("empty.csv", b"", "text/csv")},
+    )
+    assert empty_res.status_code == 400
+    assert "empty" in empty_res.json()["detail"].lower()
+
+    # 3. Reject malformed metadata JSON
+    bad_meta = client.post(
+        "/datasets/upload",
+        data={"session_id": "bad-meta", "metadata_json": "{not-json"},
+        files={"file": ("people.csv", b"id,age\n1,30\n", "text/csv")},
+    )
+    assert bad_meta.status_code == 400
+    assert "invalid json" in bad_meta.json()["detail"].lower()
+
+    # 4. Temporarily lower upload limit to 1 MB and verify HTTP 413 rejection
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    oversized_csv = b"id,age\n" + (b"1,30\n" * 220000)
+    big_res = client.post(
+        "/datasets/upload",
+        data={"session_id": "big-1"},
+        files={"file": ("big.csv", oversized_csv, "text/csv")},
+    )
+    assert big_res.status_code == 413
+    assert "limit" in big_res.json()["detail"].lower()
+
+
+def test_assess_endpoint_rejects_hallucinated_findings_and_downgrades_unverified_rows():
+    _reset_sessions()
+    client.post(
+        "/datasets",
+        json={
+            "session_id": "ver-1",
+            "filename": "clean.csv",
+            "columns": ["id", "age"],
+            "rows": [["1", "30"], ["2", "25"]],
+        },
+    )
+
+    # Return 3 flawed LLM findings to verify how the verification gate handles each case
+    flawed_report = json.dumps({
+        "summary": "Mixed quality findings.",
+        "findings": [
+            {
+                "dimension": "validity",
+                "column": "ghost_col",
+                "issue": "Hallucinated column issue",
+                "severity": "high",
+                "rows": [1],
+                "evidence": ["30"],
+                "explanation": "Column does not exist.",
+                "recommendation": "Ignore.",
+                "source_tool": "query_rows",
+            },
+            {
+                "dimension": "plausibility",
+                "column": "age",
+                "issue": "Out of bounds row reference",
+                "severity": "medium",
+                "rows": [999],
+                "evidence": ["999"],
+                "explanation": "Row 999 does not exist.",
+                "recommendation": "Check rows.",
+                "source_tool": "detect_numeric_outliers",
+            },
+            {
+                "dimension": "plausibility",
+                "column": "age",
+                "issue": "Fabricated evidence value",
+                "severity": "medium",
+                "rows": [1],
+                "evidence": ["999"],
+                "explanation": "Claims row 1 has 999 instead of 30.",
+                "recommendation": "Verify cell value.",
+                "source_tool": "detect_numeric_outliers",
+            },
+        ],
+    })
+
+    with (
+        patch("services.assessment.run_tool_loop", new=AsyncMock(return_value="notes")),
+        patch("services.assessment.request_report", new=AsyncMock(return_value=flawed_report)),
+    ):
+        res = client.post("/assess/ver-1", json={})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["rejected_findings"]) == 1
+    assert "ghost_col" in body["rejected_findings"][0]["reason"]
+    assert body["verification_counts"] == {"verified": 0, "rows_only": 1, "unverified": 1}
+
+    findings_by_issue = {f["issue"]: f for f in body["findings"]}
+    assert findings_by_issue["Out of bounds row reference"]["verification"] == "unverified"
+    assert findings_by_issue["Out of bounds row reference"]["rows"] == []
+    assert findings_by_issue["Out of bounds row reference"]["ignored_invalid_rows"] == 1
+    assert findings_by_issue["Fabricated evidence value"]["verification"] == "rows_only"
+
+
+
 

@@ -436,5 +436,49 @@ def test_extract_baseline_findings_skips_inverted_date_already_reported_as_valid
     assert extras == []
 
 
+def test_verify_findings_handles_empty_issue_invalid_rows_and_mismatched_evidence():
+    df = _sample_df()
+    raw_findings = [
+        {
+            "dimension": "validity",
+            "column": "age",
+            "issue": "   ",
+            "severity": "low",
+            "rows": [1],
+            "evidence": ["25"],
+        },
+        {
+            "dimension": "plausibility",
+            "column": "age",
+            "issue": "Invalid row indices",
+            "severity": "medium",
+            "rows": [99, 100],
+            "evidence": ["999"],
+        },
+        {
+            "dimension": "plausibility",
+            "column": "age",
+            "issue": "Wrong evidence value",
+            "severity": "medium",
+            "rows": [1],
+            "evidence": ["999"],
+        },
+    ]
+
+    accepted, rejected = verify_findings(raw_findings, df)
+    assert len(rejected) == 1
+    assert rejected[0]["reason"] == "Empty issue description."
+    assert len(accepted) == 2
+
+    by_issue = {f["issue"]: f for f in accepted}
+    # Invalid row indices are stripped, leaving no usable rows -> unverified
+    assert by_issue["Invalid row indices"]["rows"] == []
+    assert by_issue["Invalid row indices"]["verification"] == "unverified"
+    assert by_issue["Invalid row indices"]["ignored_invalid_rows"] == 2
+    # Row 1 exists, but actual age is "25" rather than "999" -> downgraded to rows_only
+    assert by_issue["Wrong evidence value"]["verification"] == "rows_only"
+
+
+
 
 
