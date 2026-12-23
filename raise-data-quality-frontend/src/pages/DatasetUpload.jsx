@@ -470,6 +470,21 @@ export default function DatasetUpload() {
             </div>
           </div>
 
+          {Array.isArray(result.warnings) && result.warnings.length > 0 && (
+            <div className="message warning-message" role="status">
+              <strong>
+                {result.source === 'profile_fallback'
+                  ? 'Baseline schema generated from CSV profile (AI unavailable)'
+                  : 'Schema generated with warnings'}
+              </strong>
+              <ul>
+                {result.warnings.map((warning, idx) => (
+                  <li key={idx}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {editableSchema?.properties && (
             <section className="result-panel">
               <div className="panel-heading">

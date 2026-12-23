@@ -536,6 +536,31 @@
   line-height: 1.6;
 }
 
+.warning-message {
+  margin-bottom: 20px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  animation: fadeIn 0.25s ease both;
+}
+
+.warning-message strong {
+  display: block;
+  font-size: 14px;
+}
+
+.warning-message ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.warning-message li + li {
+  margin-top: 4px;
+}
+
 /* =====================================================
    Results header
 ===================================================== */

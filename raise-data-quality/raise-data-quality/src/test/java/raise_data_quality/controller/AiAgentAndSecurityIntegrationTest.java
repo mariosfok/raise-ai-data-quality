@@ -98,4 +98,40 @@ class AiAgentAndSecurityIntegrationTest {
                         .content(body))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void schemaSuggest_fallsBackToProfileSchemaForWideCsvWhenPythonUnavailable() throws Exception {
+        String header = "CountryCode,ShortName,TableName,LongName,Alpha2Code,CurrencyUnit,SpecialNotes,"
+                + "Region,IncomeGroup,Wb2Code,NationalAccountsBaseYear,NationalAccountsReferenceYear,"
+                + "SnaPriceValuation,LendingCategory,OtherGroups,SystemOfNationalAccounts,"
+                + "AlternativeConversionFactor,PppSurveyYear,BalanceOfPaymentsManualInUse,"
+                + "ExternalDebtReportingStatus,SystemOfTrade,GovernmentAccountingConcept,"
+                + "ImfDataDisseminationStandard,LatestPopulationCensus,LatestHouseholdSurvey,"
+                + "SourceOfMostRecentIncomeAndExpenditureData,VitalRegistrationComplete,"
+                + "LatestAgriculturalCensus,LatestIndustrialData,LatestTradeData,LatestWaterWithdrawalData";
+        String row1 = "AFG,Afghanistan,Afghanistan,Islamic State of Afghanistan,AF,Afghan afghani,"
+                + "Notes,South Asia,Low income,AF,2002/03,,VAB,IDA,HIPC,1993,,,,Actual,General,Central,"
+                + "GDDS,1979,MICS,IHS,,2013/14,,2013.0,2000.0";
+        String row2 = "ALB,Albania,Albania,Republic of Albania,AL,Albanian lek,,Europe & Central Asia,"
+                + "Upper middle income,AL,Rescaled,1996,VAB,IBRD,,1993,,Rolling,BPM6,Actual,General,"
+                + "Budgetary,GDDS,2011,DHS,LSMS,Yes,2012,2011.0,2013.0,2006.0";
+        String csv = header + "\n" + row1 + "\n" + row2 + "\n";
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "countries.csv",
+                "text/csv",
+                csv.getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/schema/suggest").file(file))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("profile_fallback"))
+                .andExpect(jsonPath("$.payloadSchema.properties.CountryCode.type").value("string"))
+                // CsvProfilerService classifies whole-valued floats like "2011.0" as integer
+                .andExpect(jsonPath("$.payloadSchema.properties.LatestIndustrialData.type").value("integer"))
+                .andExpect(jsonPath("$.payloadSchema.properties.LatestPopulationCensus.type").value("integer"))
+                .andExpect(jsonPath("$.madmp.dmp.dataset[0].payload_schema.properties.CountryCode.type").value("string"))
+                .andExpect(jsonPath("$.warnings[0]").isNotEmpty());
+    }
 }

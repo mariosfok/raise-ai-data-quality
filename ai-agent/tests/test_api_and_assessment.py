@@ -414,5 +414,73 @@ def test_assess_endpoint_rejects_hallucinated_findings_and_downgrades_unverified
     assert findings_by_issue["Fabricated evidence value"]["verification"] == "rows_only"
 
 
+def test_suggest_schema_batches_wide_datasets_and_compacts_samples():
+    from services.schema_suggester import suggest_schema
+
+    long_note = "A" * 300
+    columns = []
+    summary = []
+    for i in range(25):
+        col_name = f"col_{i}"
+        columns.append({
+            "name": col_name,
+            "inferredType": "string",
+            "totalRows": 10,
+            "emptyCount": 0,
+            "distinctCount": 10,
+            "missingPercentage": 0.0,
+            "sampleValues": [long_note if i == 0 else f"val_{i}"],
+            # Large valueCounts map should be stripped before building the prompt
+            "valueCounts": {f"k_{j}": j for j in range(200)},
+        })
+        summary.append({
+            "column": col_name,
+            "topValues": [{"value": long_note if i == 0 else f"val_{i}", "count": 1}],
+        })
+
+    async def fake_completion(messages, **extra):
+        prompt_text = messages[0]["content"]
+        # Long sample values must be truncated and bulky valueCounts omitted
+        assert long_note not in prompt_text
+        assert "valueCounts" not in prompt_text
+        marker = "Column profile: "
+        profile_part = prompt_text.split(marker, 1)[1].split("\nMost frequent values:", 1)[0]
+        batch_cols = json.loads(profile_part)["columns"]
+        fields = [
+            {
+                "column": col["name"],
+                "type": "string",
+                "format": None,
+                "enum": [],
+                "minimum": None,
+                "maximum": None,
+                "pattern": None,
+                "required": False,
+                "description": "Test column.",
+                "rationale": "Inferred from profile.",
+            }
+            for col in batch_cols
+        ]
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"fields": fields})))]
+        )
+
+    mock_create = AsyncMock(side_effect=fake_completion)
+    with patch("services.schema_suggester._create_completion", new=mock_create):
+        result = asyncio.run(
+            suggest_schema(
+                profile_json=json.dumps({"columns": columns}),
+                summary_json=json.dumps(summary),
+            )
+        )
+
+    # 25 columns with batch size 10 -> 3 LLM calls (10 + 10 + 5)
+    assert mock_create.await_count == 3
+    assert len(result["fields"]) == 25
+    assert result["fields"][0]["column"] == "col_0"
+    assert result["fields"][-1]["column"] == "col_24"
+
+
+
 
 

@@ -7,9 +7,11 @@ import raise_data_quality.service.CsvProfilerService;
 import raise_data_quality.service.analyst.PythonAgentClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -72,6 +74,68 @@ public class SchemaGenerationService {
                 checked.schema(),
                 checked.rationales(),
                 checked.adjustments(),
+                warnings
+        );
+    }
+
+    /**
+     * Deterministic fallback when the LLM cannot return a schema (e.g. provider outage,
+     * rate limit, or very wide CSV). Builds an editable baseline schema directly from
+     * the Java column profile so the user never receives an empty maDMP template.
+     */
+    public SchemaSuggestion suggestFromProfileFallback(
+            String filename,
+            CsvTable table,
+            String title,
+            String description,
+            String doi,
+            List<String> warnings
+    ) {
+        CsvProfilerService.DatasetProfile profile = profilerService.profile(filename, table);
+
+        ObjectNode schema = objectMapper.createObjectNode();
+        schema.put("$schema", "https://json-schema.org/draft/2020-12/schema");
+        schema.put("type", "object");
+        ObjectNode properties = schema.putObject("properties");
+        ArrayNode required = schema.putArray("required");
+
+        List<SchemaValidationService.FieldRationale> rationales = new ArrayList<>();
+
+        for (CsvProfilerService.ColumnProfile col : profile.columns()) {
+            ObjectNode rule = properties.putObject(col.name());
+            String inferred = col.inferredType() == null ? "string" : col.inferredType();
+
+            // Map profiler types into valid JSON Schema types
+            switch (inferred) {
+                case "integer" -> rule.put("type", "integer");
+                case "number" -> rule.put("type", "number");
+                case "date" -> {
+                    rule.put("type", "string");
+                    rule.put("format", "date");
+                }
+                default -> rule.put("type", "string");
+            }
+
+            // Mark non-empty columns as required in the baseline draft (user can toggle later)
+            if (col.totalRows() > 0 && col.emptyCount() == 0) {
+                required.add(col.name());
+            }
+
+            rationales.add(new SchemaValidationService.FieldRationale(
+                    col.name(),
+                    "Inferred deterministically from CSV column profile (AI suggestion unavailable)."
+            ));
+        }
+
+        JsonNode madmp = draftMadmp(schema, filename, title, description, doi);
+
+        return new SchemaSuggestion(
+                "profile_fallback",
+                true,
+                madmp,
+                schema,
+                rationales,
+                List.of(),
                 warnings
         );
     }

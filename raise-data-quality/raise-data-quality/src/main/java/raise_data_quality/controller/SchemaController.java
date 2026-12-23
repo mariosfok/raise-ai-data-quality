@@ -116,13 +116,13 @@ public class SchemaController {
             warnings.add("The uploaded maDMP contains no valid payload_schema; generating a suggestion from the CSV instead.");
         }
 
-        // 2. Otherwise, generate a maDMP schema suggestion directly from the CSV via AI
+        // 2. Otherwise, generate a maDMP schema suggestion from the CSV via AI (with profile fallback)
         try {
             return generationService.suggest(filename, table, null, null, null, warnings);
         } catch (RuntimeException e) {
             warnings.add("The AI could not suggest a maDMP (" + e.getMessage()
-                    + "). Only checks without maDMP can be performed.");
-            return SchemaSuggestion.none(warnings);
+                    + "). Generated a baseline schema from the CSV column profile instead.");
+            return generationService.suggestFromProfileFallback(filename, table, null, null, null, warnings);
         }
     }
 
