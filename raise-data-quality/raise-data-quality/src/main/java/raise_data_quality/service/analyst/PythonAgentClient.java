@@ -420,6 +420,15 @@ public class PythonAgentClient {
                     false,
                     error
             );
+            // Translate Python's 413 upload-size rejection into a non-retryable PAYLOAD_TOO_LARGE error
+            case 413 -> new PythonAgentException(
+                    HttpStatus.valueOf(413),
+                    "PAYLOAD_TOO_LARGE",
+                    detail != null ? detail : "Uploaded dataset exceeds the maximum allowed size.",
+                    "python-agent",
+                    false,
+                    error
+            );
             // Forward free-tier/provider rate limits as 429 retryable instead of a generic 502
             case 429 -> new PythonAgentException(
                     HttpStatus.TOO_MANY_REQUESTS,

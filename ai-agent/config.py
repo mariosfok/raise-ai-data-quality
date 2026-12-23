@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # --- Sessions ---
     session_ttl_minutes: int = 60           # datasets idle longer than this are removed
 
+    # --- Upload limits ---
+    max_upload_mb: int = 20                 # max allowed CSV upload size in MB
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(

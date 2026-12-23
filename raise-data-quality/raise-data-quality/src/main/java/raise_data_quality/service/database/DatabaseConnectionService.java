@@ -5,6 +5,8 @@ import org.springframework.stereotype.Service;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 
 @Service
@@ -41,18 +43,34 @@ public class DatabaseConnectionService {
         }
     }
 
+    // Block JDBC parameters that can trigger local file reads, script execution, or deserialization
+    private static final List<String> DISALLOWED_JDBC_PARAMS = List.of(
+            "allowloadlocalinfile",
+            "autodeserialize",
+            "socketfactory",
+            "queryinterceptors",
+            "statementinterceptors",
+            "init=",
+            "sslfactory"
+    );
+
     private void validateJdbcUrl(String url) {
         if (!url.startsWith("jdbc:")) {
             throw new IllegalArgumentException("Invalid JDBC URL: must start with 'jdbc:'.");
         }
-        // Restrict to known safe relational JDBC subprotocols
-        boolean allowed = url.startsWith("jdbc:postgresql:")
-                || url.startsWith("jdbc:mysql:")
-                || url.startsWith("jdbc:mariadb:")
-                || url.startsWith("jdbc:sqlite:")
-                || url.startsWith("jdbc:h2:");
+        // Check a lowercased copy so mixed-case parameters cannot bypass validation
+        String lower = url.toLowerCase(Locale.ROOT);
+        // Allow only network relational databases (no local-file drivers like sqlite or h2)
+        boolean allowed = lower.startsWith("jdbc:postgresql://")
+                || lower.startsWith("jdbc:mysql://")
+                || lower.startsWith("jdbc:mariadb://");
         if (!allowed) {
             throw new IllegalArgumentException("Unsupported or disallowed JDBC driver in URL.");
+        }
+        for (String param : DISALLOWED_JDBC_PARAMS) {
+            if (lower.contains(param)) {
+                throw new IllegalArgumentException("JDBC URL contains a disallowed connection parameter.");
+            }
         }
     }
 }

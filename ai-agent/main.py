@@ -201,6 +201,14 @@ async def upload_dataset_file(
     if file_size == 0:
         raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
 
+    # Reject oversized CSV uploads before parsing them into a DataFrame in memory
+    max_upload_bytes = settings.max_upload_mb * 1024 * 1024
+    if file_size > max_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded CSV file exceeds the {settings.max_upload_mb} MB limit.",
+        )
+
     # Parse ONLY the header line using Python's csv.reader so quoted headers with commas
     # (e.g. '"Last, First",Age') are handled accurately before pandas renames duplicates.
     stream.seek(0)

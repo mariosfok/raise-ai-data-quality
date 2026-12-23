@@ -3,7 +3,7 @@ package raise_data_quality.service.database;
 import jakarta.validation.constraints.NotBlank;
 
 public record DatabaseConnectionRequest(
-        String dbType,        // e.g. "postgresql", "mysql", "mariadb", "sqlite"
+        String dbType,        // e.g. "postgresql", "mysql", "mariadb"
         String host,          // e.g. "localhost"
         Integer port,         // e.g. 5432 or 3306
         String databaseName,  // e.g. "research_db"
@@ -21,12 +21,6 @@ public record DatabaseConnectionRequest(
             throw new IllegalArgumentException("Either 'jdbcUrl' or 'dbType' must be provided.");
         }
         String type = dbType.trim().toLowerCase();
-        if ("sqlite".equals(type)) {
-            if (databaseName == null || databaseName.isBlank()) {
-                throw new IllegalArgumentException("Database file path is required for SQLite.");
-            }
-            return "jdbc:sqlite:" + databaseName.trim();
-        }
         if (host == null || host.isBlank() || databaseName == null || databaseName.isBlank()) {
             throw new IllegalArgumentException("Host and databaseName are required when jdbcUrl is not provided.");
         }

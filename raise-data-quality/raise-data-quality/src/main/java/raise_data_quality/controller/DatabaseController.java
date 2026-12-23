@@ -1,6 +1,9 @@
 
 package raise_data_quality.controller;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -26,24 +29,28 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/database")
-@CrossOrigin(origins = "http://localhost:5173")
 public class DatabaseController {
+
+    private static final Logger log = LoggerFactory.getLogger(DatabaseController.class);
 
     private final DatabaseMetadataService metadataService;
     private final DatabaseDataReaderService dataReaderService;
     private final CsvProfilerService profilerService;
     private final AiAgentService aiAgentService;
+    private final boolean databaseEndpointsEnabled;
 
     public DatabaseController(
             DatabaseMetadataService metadataService,
             DatabaseDataReaderService dataReaderService,
             CsvProfilerService profilerService,
-            AiAgentService aiAgentService
+            AiAgentService aiAgentService,
+            @Value("${database.endpoints.enabled:true}") boolean databaseEndpointsEnabled
     ) {
         this.metadataService = metadataService;
         this.dataReaderService = dataReaderService;
         this.profilerService = profilerService;
         this.aiAgentService = aiAgentService;
+        this.databaseEndpointsEnabled = databaseEndpointsEnabled;
     }
 
     // 1. Connect to database and retrieve metadata
@@ -51,7 +58,7 @@ public class DatabaseController {
     public DatabaseConnectionResponse connect(
             @Valid @RequestBody DatabaseConnectionRequest request
     ) throws SQLException {
-
+        ensureEndpointsEnabled();
         return metadataService.inspectDatabase(request);
     }
 
@@ -62,7 +69,7 @@ public class DatabaseController {
             @RequestParam("table") String tableName,
             @RequestParam(value = "limit", required = false) Integer limit
     ) throws SQLException {
-
+        ensureEndpointsEnabled();
         CsvTable table = dataReaderService.readTableAsCsvTable(
                 request,
                 tableName,
@@ -81,7 +88,7 @@ public class DatabaseController {
             @RequestParam(value = "metadataJson", required = false) String metadataJson,
             @RequestParam(value = "madmpJson", required = false) String madmpJson
     ) throws Exception {
-
+        ensureEndpointsEnabled();
         // Read the selected database table
         CsvTable table = dataReaderService.readTableAsCsvTable(
                 request,
@@ -169,13 +176,36 @@ public class DatabaseController {
                 .body(Map.of("error", e.getMessage()));
     }
 
+    // Guard external JDBC endpoints behind a deployment-level feature flag
+    private void ensureEndpointsEnabled() {
+        if (!databaseEndpointsEnabled) {
+            throw new DatabaseEndpointsDisabledException(
+                    "External database connection endpoints are disabled on this server."
+            );
+        }
+    }
+
+    @ExceptionHandler(DatabaseEndpointsDisabledException.class)
+    public ResponseEntity<ApiErrorResponse> handleDisabled(DatabaseEndpointsDisabledException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiErrorResponse("DATABASE_ENDPOINTS_DISABLED", e.getMessage(), "spring-boot", false));
+    }
+
     @ExceptionHandler(SQLException.class)
     public ResponseEntity<DatabaseConnectionResponse> handleSqlError(
             SQLException e
     ) {
+        // Log technical details server-side only so raw SQL/network internals are not leaked to clients
+        log.warn("Database operation failed: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(DatabaseConnectionResponse.failure(
-                        "Database error: " + e.getMessage()
+                        "Could not connect to or query the database. Verify connection settings and credentials."
                 ));
+    }
+
+    private static class DatabaseEndpointsDisabledException extends RuntimeException {
+        DatabaseEndpointsDisabledException(String message) {
+            super(message);
+        }
     }
 }
