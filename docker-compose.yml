@@ -8,8 +8,9 @@ services:
       # Local development fallback only; override with a strong password in .env for non-local deployments
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      # Bind to loopback only so PostgreSQL is never exposed to external networks
-      - "127.0.0.1:5432:5432"
+      # Bind to loopback on host port 5433 by default to avoid conflicting with a local PostgreSQL on 5432;
+      # the backend container still connects internally on postgres:5432.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

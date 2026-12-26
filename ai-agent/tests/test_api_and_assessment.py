@@ -481,6 +481,85 @@ def test_suggest_schema_batches_wide_datasets_and_compacts_samples():
     assert result["fields"][-1]["column"] == "col_24"
 
 
+def test_format_profile_summary_truncates_wide_datasets_and_long_samples():
+    from services.llm_client import _format_profile_summary
+
+    long_sample = "X" * 300
+    profile = {
+        "filename": "countries.csv",
+        "rowCount": 200,
+        "columnCount": 31,
+        "columns": [
+            {
+                "name": f"col_{i}",
+                "inferredType": "string",
+                "distinctCount": 10,
+                "emptyCount": 0,
+                "sampleValues": [long_sample],
+            }
+            for i in range(31)
+        ],
+    }
+
+    summary = _format_profile_summary(profile, max_chars=1500)
+    assert long_sample not in summary
+    assert "wide dataset" in summary.lower()
+    assert len(summary) <= 1600
+
+
+def test_trim_messages_to_budget_compacts_old_tools_and_keeps_valid_order():
+    from services.llm_client import _message_chars, trim_messages_to_budget
+
+    msgs = [
+        {"role": "system", "content": "System rules."},
+        {"role": "user", "content": "Check this dataset."},
+        {
+            "role": "assistant",
+            "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "a", "arguments": "{}"}}],
+        },
+        {"role": "tool", "tool_call_id": "t1", "content": "A" * 4000},
+        {
+            "role": "assistant",
+            "tool_calls": [{"id": "t2", "type": "function", "function": {"name": "b", "arguments": "{}"}}],
+        },
+        {"role": "tool", "tool_call_id": "t2", "content": "B" * 4000},
+        {"role": "user", "content": "final question"},
+    ]
+
+    trimmed = trim_messages_to_budget(msgs, max_chars=2500)
+    total = sum(_message_chars(m) for m in trimmed)
+    assert total <= 2600
+    assert trimmed[0]["role"] == "system"
+    assert trimmed[-1]["content"] == "final question"
+
+    # Verify no orphaned tool message exists after trimming
+    for idx, msg in enumerate(trimmed):
+        if msg.get("role") == "tool":
+            assert idx > 0
+            prev = trimmed[idx - 1]
+            assert prev.get("role") == "tool" or (
+                prev.get("role") == "assistant" and bool(prev.get("tool_calls"))
+            )
+
+
+def test_summarize_baseline_compacts_clean_tools_and_respects_budget():
+    from services.assessment import _summarize_baseline_for_prompt
+
+    baseline = {
+        "detect_duplicates": {"redundant_duplicate_rows": 0, "duplicate_groups_sample": []},
+        "detect_pii": {"pii_detected": False, "flagged_columns": []},
+        "check_temporal_consistency": {"temporal_issues_found": False, "issues": []},
+        "assess_data_quality": {"details": "Z" * 10000},
+    }
+
+    summary = _summarize_baseline_for_prompt(baseline, max_total_chars=2500)
+    assert "OK (0 duplicate rows)." in summary
+    assert "OK (0 PII columns detected)." in summary
+    assert "OK (0 temporal issues)." in summary
+    assert len(summary) <= 2600
+
+
+
 
 
 

@@ -547,6 +547,41 @@ def extract_baseline_findings(
 # MAIN ENTRY
 # --------------------------------------------------
 
+def _summarize_baseline_for_prompt(baseline: dict[str, Any], max_total_chars: int) -> str:
+    """Compact clean baseline tool outputs to one line and cap total baseline size."""
+    clean_summaries: dict[str, str] = {}
+    for name, res in baseline.items():
+        if not isinstance(res, dict):
+            continue
+        if name == "detect_duplicates" and res.get("redundant_duplicate_rows") == 0:
+            clean_summaries[name] = "OK (0 duplicate rows)."
+        elif name == "detect_pii" and res.get("pii_detected") is False:
+            clean_summaries[name] = "OK (0 PII columns detected)."
+        elif name == "check_temporal_consistency" and res.get("temporal_issues_found") is False:
+            clean_summaries[name] = "OK (0 temporal issues)."
+        elif name == "validate_schema" and (res.get("valid") is True or res.get("violations_count") == 0):
+            clean_summaries[name] = "OK (0 schema violations)."
+
+    clean_blocks = {name: f"### {name}\n{text}" for name, text in clean_summaries.items()}
+    clean_chars = sum(len(block) + 2 for block in clean_blocks.values())
+    non_clean_count = max(1, len(baseline) - len(clean_blocks))
+    remaining_chars = max(1000, max_total_chars - clean_chars)
+    per_tool_chars = max(600, remaining_chars // non_clean_count)
+
+    sections: list[str] = []
+    for name, result in baseline.items():
+        if name in clean_blocks:
+            sections.append(clean_blocks[name])
+        else:
+            sections.append(f"### {name}\n{to_limited_json(result, per_tool_chars)}")
+
+    text = "\n\n".join(sections)
+    if len(text) > max_total_chars:
+        suffix = "\n... [baseline truncated]"
+        text = text[: max(0, max_total_chars - len(suffix))] + suffix
+    return text
+
+
 async def run_assessment(
     session: DatasetSession,
     *,
@@ -572,10 +607,7 @@ async def run_assessment(
         schema_definition=schema,
         metadata=session.metadata,
     )
-    per_tool_chars = max(2000, settings.max_tool_result_chars // max(1, len(baseline)))
-    baseline_text = "\n\n".join(
-        f"### {name}\n{to_limited_json(result, per_tool_chars)}" for name, result in baseline.items()
-    )
+    baseline_text = _summarize_baseline_for_prompt(baseline, settings.max_baseline_chars)
     messages.append({
         "role": "user",
         "content": (
@@ -598,10 +630,18 @@ async def run_assessment(
     )
 
     # ---- Phase 3: structured report + verification ----
-    messages.append({"role": "assistant", "content": notes})
-    messages.append({
+    # Build a fresh compact prompt so raw Phase 2 tool JSONs are not re-sent
+    report_messages = build_context_messages(
+        ASSESS_SYSTEM_PROMPT,
+        dataset_profile=dataset_profile,
+        schema_definition=schema,
+        metadata=session.metadata,
+    )
+    report_messages.append({
         "role": "user",
         "content": (
+            f"Baseline tool summary:\n\n{baseline_text}\n\n"
+            f"Investigation notes from Phase 2:\n\n{notes or '(No extra notes)'}\n\n"
             "Now write the final report as JSON with keys 'summary' and 'findings'. "
             "Each finding: dimension (completeness|validity|uniqueness|consistency|plausibility|privacy), "
             "column (exact column name or null for dataset-level problems), issue (short title), "
@@ -611,7 +651,7 @@ async def run_assessment(
             "or, if unknown, in English. Output only JSON."
         ),
     })
-    raw_report = await request_report(messages)
+    raw_report = await request_report(report_messages)
 
     try:
         report = parse_report(raw_report)

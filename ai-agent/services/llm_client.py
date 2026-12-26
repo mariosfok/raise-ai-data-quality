@@ -74,15 +74,25 @@ def to_limited_json(value: Any, max_chars: int) -> str:
     return text
 
 
-def _format_profile_summary(profile: dict[str, Any]) -> str:
-    """Profile comes from Spring Boot (camelCase keys)."""
+def _short_sample(value: Any, max_len: int = 40) -> str:
+    """Shorten long cell values so profile summaries never blow up the system prompt."""
+    text = str(value)
+    if len(text) > max_len:
+        return text[:max_len] + "..."
+    return text
+
+
+def _format_profile_summary(profile: dict[str, Any], max_chars: int | None = None) -> str:
+    """Format the Spring Boot dataset profile compactly (camelCase keys)."""
+    columns = profile.get("columns", [])
+    wide_dataset = len(columns) > 20
     lines = [
         f"File: {profile.get('filename', 'unknown')}",
         f"Rows: {profile.get('rowCount', 0)}",
         f"Columns: {profile.get('columnCount', 0)}",
         "Columns:",
     ]
-    for col in profile.get("columns", []):
+    for col in columns:
         parts = [
             f"- {col.get('name')} ({col.get('inferredType', 'unknown')})",
             f"distinct={col.get('distinctCount')}",
@@ -90,10 +100,73 @@ def _format_profile_summary(profile: dict[str, Any]) -> str:
         ]
         if col.get("minValue") is not None:
             parts.append(f"min={col['minValue']}, max={col.get('maxValue')}, mean={col.get('meanValue')}")
-        if col.get("sampleValues"):
-            parts.append("samples=[" + ", ".join(str(v) for v in col["sampleValues"][:5]) + "]")
+        # Omit inline samples on wide datasets (>20 columns) to preserve context budget
+        if not wide_dataset and col.get("sampleValues"):
+            parts.append("samples=[" + ", ".join(_short_sample(v, 40) for v in col["sampleValues"][:5]) + "]")
         lines.append(" | ".join(parts))
-    return "\n".join(lines)
+
+    if wide_dataset:
+        lines.append("Note: Sample values omitted for wide dataset; call profile_columns for column details.")
+
+    text = "\n".join(lines)
+    limit = max_chars if max_chars is not None else settings.max_profile_chars
+    if len(text) > limit:
+        text = text[:limit] + "\n... [profile truncated; use profile_columns for remaining columns]"
+    return text
+
+
+def _message_chars(msg: dict[str, Any]) -> int:
+    """Estimate character footprint of a single chat message including tool_calls."""
+    total = len(str(msg.get("content") or ""))
+    if msg.get("tool_calls"):
+        total += len(json.dumps(msg["tool_calls"], default=str))
+    return total
+
+
+def trim_messages_to_budget(messages: list[dict[str, Any]], max_chars: int) -> list[dict[str, Any]]:
+    """Keep the message list within `max_chars` without breaking tool-call ordering."""
+    result = [dict(m) for m in messages]
+    if sum(_message_chars(m) for m in result) <= max_chars:
+        return result
+
+    # Pass 1: compact older tool outputs first (keep the newest tool output intact)
+    tool_indices = [i for i, m in enumerate(result) if m.get("role") == "tool"]
+    compact_candidates = tool_indices[:-1] if len(tool_indices) > 1 else []
+    for idx in compact_candidates:
+        if sum(_message_chars(m) for m in result) <= max_chars:
+            return result
+        content = str(result[idx].get("content") or "")
+        if len(content) > 400:
+            result[idx]["content"] = content[:400] + " ... [compacted to fit context budget]"
+
+    # Pass 2: drop the oldest middle turns, keeping system (index 0) and latest message
+    while sum(_message_chars(m) for m in result) > max_chars and len(result) > 2:
+        next_msg = result[1]
+        if next_msg.get("role") == "assistant" and next_msg.get("tool_calls"):
+            # Drop the assistant tool_call together with its immediately following tool outputs
+            end = 2
+            while end < len(result) - 1 and result[end].get("role") == "tool":
+                end += 1
+            if end >= len(result):
+                break
+            del result[1:end]
+        else:
+            del result[1]
+
+    # Pass 3: last-resort truncation on the longest message content
+    if sum(_message_chars(m) for m in result) > max_chars and result:
+        suffix = " ... [truncated to fit context budget]"
+        overflow = sum(_message_chars(m) for m in result) - max_chars
+        non_system = [i for i in range(1, len(result)) if len(str(result[i].get("content") or "")) > 200]
+        target_idx = max(
+            non_system if non_system else range(len(result)),
+            key=lambda i: len(str(result[i].get("content") or "")),
+        )
+        content = str(result[target_idx].get("content") or "")
+        keep = max(0, len(content) - overflow - len(suffix))
+        result[target_idx]["content"] = content[:keep] + suffix
+
+    return result
 
 
 def apply_prompt_options(prompt: str) -> str:
@@ -201,9 +274,11 @@ async def execute_tool_cached(
 
 
 async def _create_completion(messages: list[dict[str, Any]], **extra: Any):
+    # Enforce hard context budget before every LLM call to prevent overflow exceptions
+    bounded_messages = trim_messages_to_budget(messages, settings.max_total_prompt_chars)
     return await client.chat.completions.create(
         model=settings.lm_studio_model,
-        messages=messages,
+        messages=bounded_messages,
         temperature=settings.llm_temperature,
         max_tokens=settings.llm_max_tokens,
         **extra,

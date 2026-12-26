@@ -25,8 +25,11 @@ class Settings(BaseSettings):
 
     # --- Context size protection (small local models have small context windows) ---
     max_history_messages: int = 12
-    max_tool_result_chars: int = 12000
+    max_tool_result_chars: int = 6000
     max_context_chars: int = 16000
+    max_profile_chars: int = 4000           # cap formatted column profile inside system prompt
+    max_baseline_chars: int = 8000          # total cap for Phase 1 baseline summary sent to LLM
+    max_total_prompt_chars: int = 24000     # hard guard enforced before every LLM API call
 
     # --- Sessions ---
     session_ttl_minutes: int = 60           # datasets idle longer than this are removed
