@@ -25,6 +25,13 @@ To prevent LLM hallucinations, every AI-generated finding passes through a **row
 
 **About RAISE Suite:** [RAISE](https://raise-science.eu/) (*Research Analysis Identifier System*) is an EU-funded Horizon Europe / EOSC open-science ecosystem that shifts research from merely downloading raw files to sending processing algorithms directly to FAIR, processing-ready datasets. This platform serves as a pre-processing Data Quality Gate and maDMP governance assistant aligned with that vision.
 
+### How It Works
+
+1. **Upload or Connect** — Upload a CSV (up to `20 MB` by default) with optional metadata/maDMP JSON, or inspect a table from an external PostgreSQL/MySQL/MariaDB database.
+2. **Run 3-Phase Quality Audit** — Combine deterministic checks, agentic tool calling, and row-level DataFrame verification (`verify_findings`) to surface verified issues across 6 dimensions.
+3. **Inspect & Chat** — Jump from any finding to highlighted rows in the dataset preview or ask follow-up questions in the AI Data Analyst chat.
+4. **Generate & Export maDMP** — Build an editable RDA/RAISE maDMP `payload_schema` (batched for wide CSVs, with deterministic profile fallback if the LLM is unavailable) and download the JSON.
+
 ---
 
 ## Screenshots
@@ -51,9 +58,9 @@ To prevent LLM hallucinations, every AI-generated finding passes through a **row
 ```mermaid
 flowchart TD
     UI["React 19 + Vite UI<br/>(Port 3000 Docker / 5173 Dev)"] -->|REST /api/*| SB["Spring Boot 4.1.1 (Java 21)<br/>API Gateway • Streaming CSV Storage • Sessions<br/>(Port 8080)"]
-    SB -->|JDBC| PG[("PostgreSQL 16<br/>Sessions & Chat History<br/>(Port 5432)")]
+    SB -->|JDBC| PG[("PostgreSQL 16<br/>Sessions & Chat History<br/>(Internal 5432 / Host 127.0.0.1:5433)")]
     SB -->|multipart/form-data & JSON| PY["FastAPI AI Agent (Python 3.12)<br/>Single LLM Gateway • 20 Analytical Tools • Verification Gate<br/>(Port 8001)"]
-    PY -->|OpenAI-Compatible API| LLM["Local LLM Server (LM Studio)<br/>Default: qwen/qwen3-4b-2507<br/>(Port 1234)"]
+    PY -->|OpenAI-Compatible API| LLM["OpenAI-Compatible LLM<br/>Local LM Studio (raise-qwen3-4b-ft-v2) or Cloud (Groq / Gemini)"]
 ```
 
 - **React Frontend**: Upload CSVs/schemas, run multi-stage quality audits, inspect row-level highlights, export reports (Markdown/JSON), and chat with the AI analyst.
@@ -73,6 +80,7 @@ flowchart TD
 - **20 Read-Only Analytical Tools**: Modular `pandas` / `scikit-learn` toolkit for profiling, statistics, anomaly detection (IQR, Z-score, MAD, Isolation Forest), PII/GDPR checks, and non-destructive cleaning previews.
 - **Interactive AI Data Analyst Chat**: Natural-language Q&A over uploaded datasets with server-side chat history, live tool-execution traces, and one-click jump from any finding to chat.
 - **maDMP & Schema Governance**: Validate datasets against JSON Schema, Frictionless Table Schema, or RDA/RAISE **maDMP** (`payload_schema`), and generate schema suggestions via `/schema/suggest`.
+- **External Database Inspection & Security Controls**: Connect read-only to PostgreSQL/MySQL/MariaDB tables (`/api/database/*`), with configurable upload limits (`MAX_UPLOAD_MB`), toggleable database endpoints (`DATABASE_ENDPOINTS_ENABLED`), an optional `X-API-Key` guard (`APP_API_KEY`), and loopback-bound Docker ports (`127.0.0.1`).
 - **Benchmarks & QLoRA Fine-Tuning**: Ground-truth evaluation suite (`benchmarks/`) and a Python JSONL dataset generator + QLoRA fine-tuning workflow (`finetuning/`) for `Qwen3-4B`.
 
 <details>
@@ -94,7 +102,7 @@ flowchart TD
 ## Quick Start
 
 ### Prerequisites
-- **LM Studio** (or any OpenAI-compatible LLM server) running locally on `http://localhost:1234/v1` with a tool-calling model loaded (default: `qwen/qwen3-4b-2507`).
+- **LM Studio** running locally on `http://localhost:1234/v1` with a tool-calling model loaded (default: `raise-qwen3-4b-ft-v2`) — **or** any OpenAI-compatible cloud API (e.g., Groq, Google Gemini) configured in `.env` (no local GPU required).
 - **Docker & Docker Compose** *(recommended)* — or Java 21, Python 3.12+, and Node.js 20+ for manual setup.
 
 ### Option 1: Docker Compose (Recommended)
@@ -111,6 +119,8 @@ docker compose up --build
 
 Open **http://localhost:3000** in your browser.
 
+> **Ports & Security Note:** PostgreSQL binds to `127.0.0.1:5433` (configurable via `POSTGRES_HOST_PORT` to avoid conflicting with a local PostgreSQL on `5432`) and the Python AI Agent binds to `127.0.0.1:8001`. For public deployments, override `POSTGRES_PASSWORD`, set `DATABASE_ENDPOINTS_ENABLED=false`, and optionally set `APP_API_KEY` in `.env` (see [`.env.example`](.env.example)).
+
 <details>
 <summary><strong>Option 2: Local Development (Manual Setup)</strong></summary>
 
@@ -124,7 +134,7 @@ python -m venv .venv
 *(Optional)* Override LLM settings in `ai-agent/.env`:
 ```env
 LM_STUDIO_BASE_URL=http://localhost:1234/v1
-LM_STUDIO_MODEL=qwen/qwen3-4b-2507
+LM_STUDIO_MODEL=raise-qwen3-4b-ft-v2
 LLM_TIMEOUT_SECONDS=120
 REQUEST_TIMEOUT_SECONDS=300
 ```
@@ -165,7 +175,9 @@ Open **http://localhost:5173** in your browser.
 | `GET /api/ai/agent/sessions` | List active analysis sessions |
 | `DELETE /api/ai/agent/datasets/{sessionId}` | Delete session across Spring Boot, disk storage, and Python memory |
 | `POST /api/schema/suggest` | LLM-assisted maDMP `payload_schema` generation |
-| `POST /api/schema/validate` | Deterministic JSON Schema / Frictionless / maDMP validation |
+| `POST /api/schema/suggest/session/{sessionId}` | Generate a maDMP `payload_schema` directly from an active session |
+| `POST /api/database/connect` | Inspect external PostgreSQL/MySQL/MariaDB metadata (toggleable via `DATABASE_ENDPOINTS_ENABLED`) |
+| `POST /api/database/quality-check` | Run the full quality audit on a selected database table |
 | `GET /api/health` | Service health check |
 
 ---
