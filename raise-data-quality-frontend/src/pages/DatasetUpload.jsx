@@ -297,10 +297,9 @@ export default function DatasetUpload() {
   return (
     <main className="upload-page">
       <header className="page-header">
-        <div className="header-icon">maDMP</div>
         <div>
           <span className="eyebrow">[ raise_suite · madmp_schema_builder ]</span>
-          <h1>maDMP Schema Generator</h1>
+          <h1>maDMP <span className="text-grad">Schema Generator</span></h1>
           <p>
             Infer validation rules from your CSV, customize required fields and
             types, then download the maDMP JSON for the AI Agent.

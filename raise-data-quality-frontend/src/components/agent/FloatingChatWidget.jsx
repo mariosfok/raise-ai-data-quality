@@ -19,7 +19,6 @@ export default function FloatingChatWidget() {
   const { session, messages, asking, error, sendChatQuestion } = useAgentSession();
 
   const [isOpen, setIsOpen] = useState(false);
-  const [hintDismissed, setHintDismissed] = useState(false);
   const [question, setQuestion] = useState('');
   const endRef = useRef(null);
 
@@ -40,7 +39,6 @@ export default function FloatingChatWidget() {
 
   function handleToggle() {
     setIsOpen((prev) => !prev);
-    setHintDismissed(true);
   }
 
   return (
@@ -176,33 +174,10 @@ export default function FloatingChatWidget() {
         </div>
       )}
 
-      {/* Bottom-right launcher: optional speech bubble + peeking robot gripping the pill */}
+      {/* Bottom-right launcher: floating Ask RAISE AI pill button */}
       <div className="floating-chat-launcher">
-        {!isOpen && !hintDismissed && (
-          <div className="floating-chat-callout" onClick={handleToggle}>
-            <span>Want me to check your data?</span>
-            <button
-              type="button"
-              className="floating-chat-callout-close"
-              aria-label="Dismiss hint"
-              onClick={(e) => {
-                e.stopPropagation();
-                setHintDismissed(true);
-              }}
-            >
-              &times;
-            </button>
-          </div>
-        )}
-
         <div className={`floating-chat-fab-wrap ${isOpen ? 'is-open' : ''}`}>
-          {/* Peeking robot grips the top edge of the teal pill button when closed */}
-          {!isOpen && (
-            <div className="floating-chat-peeker" aria-hidden="true">
-              <RobotIcon variant="peeking" size={76} />
-            </div>
-          )}
-
+          {/* Sleek futuristic command pill with avatar inside (no peeking robot overhang) */}
           <button
             type="button"
             className={`floating-chat-fab ${isOpen ? 'is-open' : ''}`}
@@ -211,18 +186,21 @@ export default function FloatingChatWidget() {
             aria-label={isOpen ? 'Close RAISE AI' : 'Ask RAISE AI'}
           >
             {isOpen ? (
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              /* Close icon when the popover is open */
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <line x1="6" y1="6" x2="18" y2="18" />
                 <line x1="18" y1="6" x2="6" y2="18" />
               </svg>
             ) : (
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
+              /* Mini RAISE AI avatar framed inside the left side of the pill */
+              <span className="floating-chat-avatar" aria-hidden="true">
+                <RobotIcon variant="avatar" size={34} />
+              </span>
             )}
             <span className="floating-chat-fab-label">
               {isOpen ? 'Close Chat' : 'Ask RAISE AI'}
             </span>
+            {/* Status dot when idle/active, or message counter badge when messages exist */}
             {!isOpen && (
               <span
                 className={`floating-chat-fab-dot ${session ? 'is-active' : ''}`}

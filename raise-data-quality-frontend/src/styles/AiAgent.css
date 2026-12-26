@@ -3,11 +3,12 @@
 ===================================================== */
 
 .agent-page {
-  max-width: 1120px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 22px;
 }
 
 .sr-only {
@@ -23,7 +24,9 @@
 }
 
 .agent-card {
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 24px 26px;
@@ -70,11 +73,13 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 13px 16px;
+  padding: 14px 18px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--accent);
 }
 
 .demo-privacy-badge {
@@ -115,7 +120,10 @@
 
 .agent-upload-card {
   padding: 30px;
-  border-top: 3px solid var(--accent);
+  border-top: 2px solid var(--accent);
+  background:
+    radial-gradient(ellipse 60% 50% at 100% 0%, var(--accent-soft), transparent 70%),
+    color-mix(in srgb, var(--bg-surface) 92%, transparent);
 }
 
 .upload-intro {
@@ -353,9 +361,9 @@
 
 .secondary-button,
 .ghost-button {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  background: transparent;
   color: var(--text-primary);
   padding: 8px 15px;
   font-size: 13px;
@@ -365,7 +373,7 @@
 
 .secondary-button:hover,
 .ghost-button:hover {
-  background: var(--bg-hover);
+  background: var(--accent-soft);
   border-color: var(--accent);
   transform: translateY(-1px);
 }
@@ -500,13 +508,16 @@
 }
 
 .chat-empty-card {
-  max-width: 520px;
+  max-width: 560px;
   text-align: center;
-  padding: 40px 32px;
+  padding: 44px 36px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--accent);
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, var(--accent-soft), transparent 70%),
+    color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--accent-ring);
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
@@ -515,13 +526,14 @@
 }
 
 .chat-empty-card h1 {
-  font-size: 24px;
+  font-size: clamp(1.5rem, 2.6vw, 1.9rem);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 .chat-workspace {
-  max-width: 980px;
+  width: 100%;
+  max-width: 1240px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -537,9 +549,11 @@
   flex-wrap: wrap;
   padding: 12px 18px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--c-verified);
+  border-left: 2px solid var(--c-verified);
   box-shadow: var(--shadow-sm);
 }
 
@@ -561,12 +575,14 @@
   flex-direction: column;
   padding: 24px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   overflow-y: auto;
   min-height: 420px;
-  max-height: calc(100vh - 300px);
+  max-height: calc(100vh - 260px);
 }
 
 .chat-welcome {
@@ -594,7 +610,7 @@
   padding: 15px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--accent);
   background: var(--bg-subtle);
   color: var(--text-secondary);
   font-size: 13.5px;
@@ -617,9 +633,9 @@
 
 .chat-starter-card:hover:not(:disabled) {
   border-color: var(--accent);
-  background: var(--bg-hover);
+  background: var(--accent-soft);
   color: var(--text-primary);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .chat-message-list {
@@ -640,8 +656,10 @@
   gap: 10px;
   padding: 8px 10px 8px 14px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-sm);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -1283,102 +1301,60 @@
   gap: 12px;
 }
 
-/* Speech bubble to the left of the peeking robot */
-.floating-chat-callout {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  margin-bottom: 10px;
-  border-radius: 14px 14px 4px 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.35;
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
-  transition: border-color 0.16s ease, transform 0.16s ease;
-}
-
-.floating-chat-callout:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
-}
-
-.floating-chat-callout-close {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 15px;
-  line-height: 1;
-  padding: 0 2px;
-}
-
-.floating-chat-callout-close:hover {
-  color: var(--text-primary);
-}
-
-/* Wrapper so the peeking robot sits cleanly behind and grips the top edge of the pill */
 .floating-chat-fab-wrap {
-  position: relative;
   display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 40px;
 }
 
-.floating-chat-fab-wrap.is-open {
-  padding-top: 0;
-}
-
-.floating-chat-peeker {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-  z-index: 2;
-  transition: transform 0.18s ease;
-}
-
-.floating-chat-fab-wrap:hover .floating-chat-peeker {
-  transform: translateX(-50%) translateY(-2px);
-}
-
+/* Futuristic glass pill button with embedded avatar */
 .floating-chat-fab {
   position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 13px 20px;
+  gap: 12px;
+  padding: 11px 22px 11px 12px;
   border-radius: 999px;
-  border: none;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 14.5px;
-  font-weight: 700;
+  border: 1px solid var(--accent-ring);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  font-size: 15.5px;
+  font-weight: 600;
   letter-spacing: -0.01em;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
-  transition: transform 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 0 22px var(--accent-soft);
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .floating-chat-fab:hover {
-  background: var(--accent-hover);
-  box-shadow: 0 14px 32px rgba(45, 212, 191, 0.28);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg-surface) 98%, var(--accent-soft));
+  transform: translateY(-2px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4), 0 0 28px var(--accent-ring);
+}
+
+.floating-chat-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-ring);
+  background: var(--accent-soft);
+  flex-shrink: 0;
 }
 
 .floating-chat-fab.is-open {
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
-  padding: 11px 18px;
+  padding: 12px 22px;
   font-weight: 600;
+  box-shadow: var(--shadow-md);
 }
 
 .floating-chat-fab.is-open:hover {
   background: var(--bg-subtle);
+  border-color: var(--accent);
   box-shadow: var(--shadow-md);
 }
 
@@ -1386,35 +1362,42 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: rgba(6, 19, 24, 0.55);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 700;
+  background: var(--text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-weight: 700;
 }
 
 .floating-chat-fab-dot.is-active {
-  background: #061318;
+  background: var(--c-verified);
+  box-shadow: 0 0 0 3px var(--c-verified-soft);
 }
 
+/* When the dot holds a message count, expand it into a gradient pill badge */
 .floating-chat-fab-dot:not(:empty) {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  box-shadow: none;
 }
 
-/* Chat panel matching the sleek dark/light card mockup */
+/* Chat panel matching the sleek futuristic glass style */
 .floating-chat-panel {
   width: 396px;
   max-width: calc(100vw - 32px);
   height: 540px;
   max-height: calc(100vh - 110px);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 95%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--accent-ring);
   border-radius: 18px;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), 0 0 24px var(--accent-soft);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1438,7 +1421,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  background: var(--bg-surface);
+  background:
+    radial-gradient(ellipse 80% 120% at 0% 0%, var(--accent-soft), transparent 70%),
+    var(--bg-surface);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1563,10 +1548,10 @@
   max-width: 90%;
 }
 
-/* User bubble: solid bright teal rounded pill with dark text */
+/* User bubble: gradient teal rounded pill */
 .floating-chat-bubble--user {
   align-self: flex-end;
-  background: var(--accent);
+  background: var(--accent-gradient);
   color: var(--accent-contrast);
   font-weight: 500;
   padding: 10px 16px;
@@ -1614,25 +1599,25 @@
   cursor: not-allowed;
 }
 
-/* Circular solid teal send button matching Image 2 */
+/* Circular gradient teal send button */
 .floating-chat-send-circle {
   width: 38px;
   height: 38px;
   border-radius: 50%;
   border: none;
-  background: var(--accent);
+  background: var(--accent-gradient);
   color: var(--accent-contrast);
   font-size: 16px;
   font-weight: 700;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  transition: background-color 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
 }
 
 .floating-chat-send-circle:hover:not(:disabled) {
-  background: var(--accent-hover);
   transform: translateY(-1px);
+  box-shadow: 0 6px 18px var(--accent-ring);
 }
 
 .floating-chat-send-circle:disabled {
@@ -1645,8 +1630,12 @@
     right: 16px;
     bottom: 16px;
   }
+}
 
-  .floating-chat-callout {
-    display: none;
+@media (prefers-reduced-motion: reduce) {
+  .floating-chat-fab,
+  .floating-chat-panel {
+    transition: none;
+    animation: none;
   }
 }

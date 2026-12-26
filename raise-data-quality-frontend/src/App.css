@@ -24,10 +24,10 @@
 }
 
 .top-nav-inner {
-  max-width: 1160px;
+  max-width: 1400px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 clamp(16px, 3vw, 48px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -197,7 +197,8 @@
   gap: 6px;
   padding: 7px 14px;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  border: 1px solid transparent;
+  background: var(--accent-gradient);
   color: var(--accent-contrast);
   font-size: 12.5px;
   font-weight: 600;
@@ -207,9 +208,8 @@
 }
 
 .nav-cta-pill:hover {
-  background: var(--accent-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 14px var(--accent-ring);
+  box-shadow: 0 6px 20px var(--accent-ring);
 }
 
 .nav-cta-arrow {
@@ -228,10 +228,15 @@
 .main-content {
   flex: 1;
   min-width: 0;
-  max-width: 1200px;
+  max-width: 1400px;
   width: 100%;
   margin: 0 auto;
-  padding: 40px 24px 64px;
+  padding: clamp(28px, 4vw, 44px) clamp(20px, 4vw, 56px) 72px;
+}
+
+/* Static ambient top glow on non-Overview workspace pages (no cursor motion, no stacking context) */
+.main-content:not(.main-content--landing) {
+  background: radial-gradient(ellipse 65% 320px at 50% 0%, var(--accent-soft), transparent 72%);
 }
 
 .main-content--landing {
@@ -244,6 +249,8 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border-subtle);
   margin-bottom: 28px;
 }
 
@@ -252,20 +259,35 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--accent);
 }
 
+/* Gradient highlight for key phrases in page titles */
+.text-grad {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .page-header h1 {
-  font-size: clamp(1.75rem, 3.2vw, 2.25rem);
+  font-size: clamp(1.9rem, 3.4vw, 2.65rem);
   font-weight: 700;
-  letter-spacing: -0.03em;
-  margin: 8px 0 6px;
+  letter-spacing: -0.032em;
+  line-height: 1.08;
+  margin: 10px 0 8px;
   color: var(--text-primary);
 }
 
-.page-header p,
+.page-header p {
+  max-width: 720px;
+  color: var(--text-secondary);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+
 .section-heading p {
   color: var(--text-muted);
   font-size: 15px;
@@ -273,21 +295,20 @@
 }
 
 .primary-button {
-  border: 1px solid rgba(52, 227, 160, 0.25);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--accent-gradient);
   color: var(--accent-contrast);
   padding: 10px 20px;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  transition: background-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  transition: transform 0.15s ease, box-shadow 0.18s ease, opacity 0.18s ease;
 }
 
 .primary-button:hover:not(:disabled) {
-  background: var(--accent-hover);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px var(--accent-ring);
+  box-shadow: 0 8px 24px var(--accent-ring);
 }
 
 .primary-button:disabled {

@@ -200,7 +200,7 @@ export default function AiAgent() {
       <header className="page-header">
         <div>
           <span className="eyebrow">[ raise_suite · quality_inspector ]</span>
-          <h1>maDMP &amp; Dataset Quality Inspector</h1>
+          <h1>maDMP &amp; Dataset <span className="text-grad">Quality Inspector</span></h1>
           <p>
             Upload a CSV dataset and optional maDMP / metadata to verify what
             should exist against what actually exists — across six quality dimensions.

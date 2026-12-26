@@ -58,8 +58,9 @@ export default function AgentChat() {
     return (
       <div className="chat-empty-page">
         <div className="chat-empty-card">
+          <RobotIcon variant="avatar" size={48} />
           <span className="eyebrow">[ raise_suite · ai_analyst_chat ]</span>
-          <h1>No active dataset session</h1>
+          <h1>No active <span className="text-grad">dataset session</span></h1>
           <p className="agent-muted">
             Upload a CSV (and optional maDMP) in the Quality Inspector first.
             Your active dataset and assessment results will automatically appear

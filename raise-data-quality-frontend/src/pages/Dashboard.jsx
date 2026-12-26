@@ -134,9 +134,10 @@ export default function Dashboard() {
             Research data you can <span className="ov-grad">actually trust.</span>
           </h1>
           <p className="ov-hero-sub">
-            RAISE AI Data Quality inspects, validates and explains the quality of research
-            datasets. It combines deterministic analysis with AI-assisted investigation, and
-            checks every finding against the real data.
+            Inspired by the Horizon Europe <strong>RAISE Suite</strong> (Research Analysis
+            Identifier System) ecosystem, RAISE AI Data Quality inspects, validates and explains
+            the quality of research datasets. It combines deterministic analysis with AI-assisted
+            investigation, and checks every finding against the real data.
           </p>
           <div className="ov-actions">
             <Link to="/agent" className="ov-btn ov-btn--primary">
@@ -229,22 +230,27 @@ export default function Dashboard() {
         id="raise-suite"
         index="03"
         kicker="[ understanding_raise_suite ]"
-        title="From shared files to processing-ready data."
-        lead="RAISE Suite is the broader research ecosystem behind this project. It is connected to European research infrastructure, Horizon Europe and EOSC, and follows FAIR-by-Design principles."
+        title="What is RAISE Suite? From shared files to processing-ready data."
+        lead="RAISE (Research Analysis Identifier System) and its Horizon Europe follow-on project, RAISE Suite, form an open-science ecosystem integrated with the European Open Science Cloud (EOSC)."
       >
         <div className="ov-split ov-split--eco">
           <EcosystemDiagram />
           <div className="ov-side">
             <p className="ov-text">
-              The vision of RAISE is to move beyond simply sharing raw research files, towards
-              making data and processing workflows more interoperable and ready for reuse and
-              computational processing. Machine-actionable Data Management Plans (maDMP) describe
-              data in a form that software can read and act on.
+              RAISE shifts open science from simply downloading raw files to making{' '}
+              <strong>data open for processing</strong> — bringing algorithms to the data inside a{' '}
+              <strong>FAIR-by-Design</strong>, privacy-preserving infrastructure.
+            </p>
+            <p className="ov-text">
+              It supports provenance and governance through persistent{' '}
+              <strong>Research Analysis Identifiers</strong> and{' '}
+              <strong>Machine-Actionable Data Management Plans (maDMPs)</strong> that software can
+              read and act on.
             </p>
             <p className="ov-text">
               For data to be genuinely processing-ready, its <strong>quality</strong>,{' '}
               <strong>structure</strong>, <strong>metadata</strong> and <strong>governance</strong>{' '}
-              must all be addressed.
+              must be verified before analysis.
             </p>
             <p className="ov-note">
               RAISE AI Data Quality does not implement the whole RAISE Suite. It is a
@@ -366,11 +372,10 @@ export default function Dashboard() {
       </OverviewSection>
 
       <footer className="ov-footer">
-        <span className="ov-mono">[ raise_suite ] AI Data Quality · FAIR-by-Design Open Science</span>
+        <span className="ov-mono">Thesis for the University Of Macedonia</span>
         <nav>
           <Link to="/">Overview</Link>
           <Link to="/agent">Quality Inspector</Link>
-          <Link to="/agent/chat">AI Chat</Link>
           <Link to="/datasets/upload">maDMP Schema</Link>
         </nav>
       </footer>

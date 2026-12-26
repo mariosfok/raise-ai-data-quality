@@ -123,11 +123,6 @@ export default function Sidebar() {
           >
             {theme === 'dark' ? '☀' : '☾'}
           </button>
-
-          <Link to="/agent" className="nav-cta-pill">
-            <span>Inspect Dataset</span>
-            <span className="nav-cta-arrow" aria-hidden="true">→</span>
-          </Link>
         </div>
       </div>
     </header>

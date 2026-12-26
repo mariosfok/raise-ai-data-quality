@@ -6,13 +6,13 @@ export default function EcosystemDiagram() {
         <span className="ov-mono ov-eco-label">European research infrastructure · Horizon Europe · EOSC</span>
 
         <div className="ov-eco-suite">
-          <span className="ov-mono ov-eco-label">RAISE Suite · FAIR-by-Design</span>
+          <span className="ov-mono ov-eco-label">RAISE Suite · Research Analysis Identifier System</span>
 
           <div className="ov-eco-grid">
-            <div className="ov-eco-cell">Processing-ready datasets</div>
-            <div className="ov-eco-cell">Interoperable workflows</div>
-            <div className="ov-eco-cell">maDMP metadata</div>
-            <div className="ov-eco-cell">Computational reuse</div>
+            <div className="ov-eco-cell">Data open for processing</div>
+            <div className="ov-eco-cell">FAIR-by-Design workflows</div>
+            <div className="ov-eco-cell">maDMP &amp; persistent IDs</div>
+            <div className="ov-eco-cell">EOSC &amp; GDPR-aware sharing</div>
           </div>
 
           <div className="ov-eco-us">
